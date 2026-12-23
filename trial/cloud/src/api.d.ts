@@ -1,5 +1,5 @@
 export function handle(
 	request: Request,
 	storage: DurableObjectStorage,
-	invite: string,
+	env: Record<string, string>,
 ): Promise<Response>;

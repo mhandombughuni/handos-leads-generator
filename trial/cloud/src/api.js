@@ -3,7 +3,14 @@ import { z } from "zod";
 import cities from "../../../lib/us-map-cities.json";
 const states = [...new Set(cities.map((c) => c[1]))].sort((a, b) => a.localeCompare(b));
 const field = z.string().trim().min(2).max(90);
-const profile = z.object({ company: field, industry: field, targets: field, offer: field });
+const profile = z.object({
+	company: field,
+	industry: field,
+	targets: field,
+	offer: field,
+	geography: z.string().trim().max(80).default(""),
+	objective: z.string().trim().max(140).default(""),
+});
 const credentials = z.object({
 	email: z.string().trim().email().max(254).toLowerCase(),
 	password: z.string().min(10).max(128),
@@ -22,10 +29,12 @@ async function derive(password, salt) {
 	);
 }
 import { studio } from "./studio";
-import { discover } from "./discovery";
-let attempts = 0;
-let minute = 0;
-export async function handle(request, storage, invite) {
+import { authorize, setup, meter, throttle, bounded } from "./limits";
+import { review } from "./review";
+import { sourceFor } from "./provider";
+import { billing, billingTables, entitled, webhook } from "./billing";
+export async function handle(request, storage, env) {
+	const invite = env.INVITE;
 	const db = storage.sql;
 	const headers = new Headers({ "Cache-Control": "no-store" });
 	const reply = (value, status = 200) => Response.json(value, { headers, status });
@@ -38,7 +47,15 @@ export async function handle(request, storage, invite) {
 	db.exec(`CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,salt TEXT,pw BLOB,profile TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,owner INTEGER,expires INTEGER);
 CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEXT,draft TEXT,PRIMARY KEY(owner,id));`);
+	if (!["local", "demo", "staging"].includes(env.STAGE)) {
+		return fail("Release disabled", 503);
+	}
+	setup(db);
 	try {
+		const service = billing(env);
+		if (service) {
+			billingTables(db);
+		}
 		const action = new URL(request.url).pathname;
 		if (!request.body || Number(request.headers.get("content-length")) > 32_768) {
 			return fail("Invalid request size");
@@ -50,10 +67,16 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 				return fail("Too large");
 			}
 		}
-		const now = Math.floor(Date.now() / 60_000);
-		if (now !== minute) {
-			attempts = 0;
-			minute = now;
+		if (action === "/stripe/webhook") {
+			if (!service) {
+				return fail("Unavailable", 404);
+			}
+			try {
+				await webhook(raw, request.headers.get("stripe-signature"), service, storage, sql);
+				return reply({ ok: true });
+			} catch {
+				return fail("Invalid webhook");
+			}
 		}
 		const body = JSON.parse(raw);
 		const token = hash(
@@ -63,10 +86,9 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			"SELECT users.id,profile FROM users JOIN sessions ON users.id=owner WHERE token=? AND expires>?",
 		).get(token, Date.now());
 		if (action === "/signup" || action === "/login") {
-			if (++attempts > 30) {
-				return fail("Please wait one minute.", 429);
-			}
+			throttle(sql, "ip:" + hash(request.headers.get("CF-Connecting-IP") || "local"), 30);
 			const { email, password } = credentials.parse(body);
+			throttle(sql, "login:" + hash(email), 8);
 			let owner;
 			if (action === "/signup") {
 				if (!invite || body.code !== invite) {
@@ -82,7 +104,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 					JSON.stringify(info),
 				);
 				if (!saved.changes) {
-					return fail("Account exists. Please sign in.");
+					return fail("Unable to create account. Check your invitation or sign in.");
 				}
 				owner = sql("SELECT id FROM users WHERE email=?").get(email).id;
 			} else {
@@ -105,7 +127,81 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 		if (!user) {
 			return fail("Sign in to continue.", 401);
 		}
-		const owner = user.id;
+		const owner = authorize(sql, user.id);
+		if (!owner) {
+			return fail("Workspace unavailable", 403);
+		}
+		throttle(sql, "account:" + user.id, 120);
+		const profileData = JSON.parse(user.profile);
+		const subscription = service && sql("SELECT * FROM subscriptions WHERE owner=?").get(owner);
+		const plan = service ? entitled(subscription, service.plan) : JSON.parse(env.QUOTAS || "{}");
+		const usage = meter(storage, sql, owner, plan || {});
+		if (action === "/revoke") {
+			sql("DELETE FROM sessions WHERE owner=?").run(user.id);
+			return reply({ ok: true });
+		}
+		if (action === "/export") {
+			const history = sql("SELECT data FROM studio WHERE owner=?").get(owner);
+			return reply({
+				profile: profileData,
+				usage: usage.report(),
+				studio: JSON.parse(history?.data || "{}"),
+				records: sql("SELECT record,stage,draft FROM prospects WHERE owner=?")
+					.all(owner)
+					.map((r) => ({ ...r, record: JSON.parse(r.record) })),
+			});
+		}
+		if (action === "/clear") {
+			if (body.confirm !== "CLEAR UNSAVED") {
+				return fail("Confirmation required");
+			}
+			storage.transactionSync(() => {
+				sql("DELETE FROM prospects WHERE owner=? AND stage='New'").run(owner);
+				for (const table of ["memo", "discovery", "dismissed"]) {
+					sql("DELETE FROM " + table + " WHERE owner=?").run(owner);
+				}
+			});
+			return reply({ ok: true });
+		}
+		if (action === "/portal") {
+			if (!service || !subscription) {
+				return fail("Unavailable", 404);
+			}
+			const portal = await service.stripe.billingPortal.sessions.create({
+				customer: subscription.customer,
+			});
+			return reply({ url: portal.url });
+		}
+		if (!plan && !["/workspace", "/dismiss", "/logout"].includes(action)) {
+			return fail("Test subscription required", 403);
+		}
+		if (action === "/plan" || action === "/assess") {
+			const data = await review({
+				body,
+				profile: profileData,
+				owner,
+				sql,
+				hash,
+				env,
+				usage,
+				action,
+			});
+			return data
+				? reply({ ...data, usage: usage.report() })
+				: fail("Refresh your own search results.", 404);
+		}
+		if (action === "/dismiss") {
+			const id = z.string().min(1).max(150).parse(body.id);
+			if (!sql("SELECT id FROM prospects WHERE owner=? AND id=?").get(owner, id)) {
+				return fail("Unknown prospect.");
+			}
+			if (body.undo === true) {
+				sql("DELETE FROM dismissed WHERE owner=? AND id=?").run(owner, id);
+			} else {
+				sql("INSERT OR IGNORE INTO dismissed VALUES(?,?)").run(owner, id);
+			}
+		}
+
 		if (action === "/logout") {
 			sql("DELETE FROM sessions WHERE token=?").run(token);
 			return reply({ ok: true });
@@ -132,12 +228,19 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			);
 			const recent = sql("SELECT * FROM discovery WHERE owner=?").get(owner);
 			if (recent?.query === key && Date.now() - recent.at < 600_000) {
-				return reply(JSON.parse(recent.results));
+				return reply({ ...JSON.parse(recent.results), cached: true, usage: usage.report() });
 			}
 			let result;
 			try {
-				result = await discover(params);
+				result = await bounded(owner, async () => {
+					usage.charge("search");
+					const value = await sourceFor(env)(params, usage.charge);
+					return { ...value, criteria: params, retrievedAt: Date.now() };
+				});
 			} catch (error) {
+				if (error?.name === "Limit") {
+					throw error;
+				}
 				return fail(error.message, 503);
 			}
 			const add = sql(
@@ -152,7 +255,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 				Date.now(),
 				JSON.stringify(result),
 			);
-			return reply(result);
+			return reply({ ...result, usage: usage.report() });
 		} else if (action === "/update") {
 			const { id, draft } = z.object({ id: z.string(), draft: z.string().max(3000) }).parse(body);
 			if (
@@ -165,6 +268,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 		} else if (
 			![
 				"/workspace",
+				"/dismiss",
 				"/create",
 				"/filter",
 				"/forget",
@@ -177,8 +281,12 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 		) {
 			return fail("Unknown action");
 		}
-		const profileData = JSON.parse(sql("SELECT profile FROM users WHERE id=?").get(owner).profile);
-		const state = storage.transactionSync(() => studio(db, sql, owner, profileData, action, body));
+		const currentProfile = JSON.parse(
+			sql("SELECT profile FROM users WHERE id=?").get(owner).profile,
+		);
+		const state = storage.transactionSync(() =>
+			studio(db, sql, owner, currentProfile, action, body),
+		);
 		if (state.error) {
 			return fail(state.error);
 		}
@@ -188,11 +296,18 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			.map((l) => ({ ...l, source: l.source || (l.manual ? "Manual" : "Demo sample") }));
 		return reply({
 			...state,
-			profile: profileData,
+			profile: currentProfile,
+			usage: usage.report(),
+			dismissed: sql("SELECT id FROM dismissed WHERE owner=?")
+				.all(owner)
+				.map((r) => r.id),
 			saved,
 			states,
 		});
 	} catch (error) {
+		if (error?.name === "Limit") {
+			return fail(error.message, 429);
+		}
 		return fail(
 			error?.name === "ZodError" && error.issues?.length
 				? "Check " + error.issues[0].path.join(".") + " — " + error.issues[0].message

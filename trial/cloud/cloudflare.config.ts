@@ -1,12 +1,50 @@
+import process from "node:process";
 import { bindings, defineConfig, exports } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+const names: Record<string, string> = {
+	local: "handos-ai-local",
+	demo: "handos-prospect-trial",
+	staging: "handos-ai-staging",
+	production: "handos-commercial-disabled",
+};
+const stage = process.env.STUDIO_STAGE || "local";
+if (!Object.hasOwn(names, stage)) {
+	throw Error("Unknown stage");
+}
+const ai = stage === "staging" && process.env.ENABLE_WORKERS_AI === "true";
+const stripe = stage === "staging" && process.env.ENABLE_STRIPE_TEST === "true";
 export default defineConfig({
 	worker: {
-		name: "handos-prospect-trial",
+		name: names[stage],
 		compatibilityDate: "2026-12-17",
 		compatibilityFlags: ["nodejs_compat"],
 		entrypoint,
 		exports: { Trial: exports.durableObject({ storage: "sqlite" }) },
-		env: { INVITE: bindings.secret() },
+		env: {
+			STAGE: bindings.text(stage),
+			INVITE: bindings.secret(),
+			SOURCES: bindings.text(
+				stage === "local"
+					? "fixtures"
+					: stage === "demo" ||
+						  (stage === "staging" && process.env.ENABLE_PUBLIC_SOURCES === "true")
+						? "public"
+						: "off",
+			),
+			QUOTAS: bindings.text(process.env.STUDIO_QUOTAS || "{}"),
+			AI_MODEL: bindings.text(
+				process.env.STUDIO_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+			),
+			AI_ENABLED: bindings.text(String(ai)),
+			STRIPE_TEST: bindings.text(String(stripe)),
+			...(ai ? { AI_ACCOUNT_ID: bindings.secret(), AI_TOKEN: bindings.secret() } : null),
+			...(stripe
+				? {
+						STRIPE_TEST_KEY: bindings.secret(),
+						STRIPE_WEBHOOK_SECRET: bindings.secret(),
+						TEST_PLAN: bindings.secret(),
+					}
+				: null),
+		},
 	},
 });

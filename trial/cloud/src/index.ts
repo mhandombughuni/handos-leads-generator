@@ -12,9 +12,9 @@ const assets = new Map([
 	["/style.css", [css, "text/css"]],
 	["/client.js", [js, "text/javascript"]],
 ]);
-export class Trial extends DurableObject<{ INVITE: string }> {
+export class Trial extends DurableObject<Record<string, string>> {
 	async fetch(request: Request) {
-		return handle(request, this.ctx.storage, this.env.INVITE);
+		return handle(request, this.ctx.storage, this.env);
 	}
 }
 export default {
@@ -30,6 +30,9 @@ export default {
 					"X-Content-Type-Options": "nosniff",
 				},
 			});
+		}
+		if (new URL(request.url).pathname === "/stripe/webhook" && request.method === "POST") {
+			return ctx.exports.Trial.getByName("workspace-v1").fetch(request);
 		}
 		if (
 			request.method !== "POST" ||

@@ -166,7 +166,7 @@ function normalize(item, places, target) {
 		url: "https://www.openstreetmap.org/" + item.type + "/" + item.id,
 	};
 }
-async function directory(params) {
+async function directory(params, charge) {
 	const places = markets(params);
 	if (!places.length) {
 		throw Error("No more markets.");
@@ -181,6 +181,7 @@ async function directory(params) {
 	const query = "[out:json][timeout:14];" + statements.join("");
 	let payload;
 	for (const host of ["ovp.dresel.systems/api-na", "overpass.private.coffee/api"]) {
+		charge("source");
 		try {
 			const response = await fetch("https://" + host + "/interpreter", {
 				method: "POST",
@@ -224,7 +225,7 @@ async function directory(params) {
 	};
 }
 const quote = (v) => "'" + v.toUpperCase().replaceAll("'", "''").replaceAll(/[%_]/g, " ") + "'";
-async function registry({ target, state, city, zip }) {
+async function registry({ target, state, city, zip }, charge) {
 	const co = state === "CO";
 	if (!co && state !== "NY") {
 		throw Error("Select Colorado or New York for registration searches.");
@@ -272,6 +273,7 @@ async function registry({ target, state, city, zip }) {
 		$limit: "40",
 	});
 	let rows;
+	charge("source");
 	try {
 		const response = await fetch(dataset + "?" + params, {
 			headers,
@@ -314,6 +316,6 @@ async function registry({ target, state, city, zip }) {
 		})),
 	};
 }
-export async function discover(params) {
-	return params.source === "registry" ? registry(params) : directory(params);
+export async function discover(params, charge) {
+	return params.source === "registry" ? registry(params, charge) : directory(params, charge);
 }
