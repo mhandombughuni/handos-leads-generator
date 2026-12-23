@@ -237,7 +237,7 @@ async function directory(params, charge) {
 	}
 	if (!payload) {
 		throw new SourceError(
-			"The public map directory is busy. Retry in a moment, narrow the area, or choose State registrations.",
+			"The public map directory is busy. Retry in a moment, narrow the area, or choose Search by State Registration.",
 		);
 	}
 	const found = payload.elements

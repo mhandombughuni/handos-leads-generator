@@ -27,7 +27,7 @@ import {
 import L from "leaflet";
 import cities from "../../../lib/us-map-cities.json";
 import { nearestCity } from "../../../lib/map-location";
-import { WorkspaceViews, StatusBadge } from "./pilot-ui";
+import { StatusBadge } from "./pilot-ui";
 import { Sparkles } from "lucide-react";
 import { steps, experiment, stops, merge } from "../shared";
 const tabs = [
@@ -255,8 +255,6 @@ function Dialog({ drawer, title, close, children }) {
 }
 const counts = (ev, kind) => ev.filter((e) => e.kind === kind).length;
 function App() {
-	const [layout, display] = state("split");
-	const [savedView, showSaved] = state("list");
 	const [proposal, propose] = state(null),
 		[answer, assess] = state(null),
 		[goal, setGoal] = state(""),
@@ -615,8 +613,6 @@ function App() {
 				}
 			},
 		);
-	const view = tab ? savedView : q.source === "registry" ? "list" : layout;
-	const initialMap = tab === 0 && q.source === "directory" && !batch && view !== "list";
 	function revealMap() {
 		if (q.source === "registry") {
 			applyCriteria({
@@ -627,7 +623,7 @@ function App() {
 				target: p.targets.split(",")[0],
 			});
 		}
-		display("split");
+
 		requestAnimationFrame(() =>
 			document.querySelector(".canvas")?.scrollIntoView({ block: "center" }),
 		);
@@ -639,22 +635,6 @@ function App() {
 				<h2>
 					{tab ? "Saved leads" : "Discovery board"} · {rows.length}
 				</h2>
-				<WorkspaceViews
-					view={view}
-					onChange={
-						tab
-							? showSaved
-							: (next) => {
-									display(next);
-									if (!batch && next !== "list") {
-										requestAnimationFrame(() =>
-											document.querySelector(".canvas")?.scrollIntoView({ block: "center" }),
-										);
-									}
-								}
-					}
-					registry={!tab && q.source === "registry"}
-				/>
 			</div>
 			<div className="line">
 				<input
@@ -757,114 +737,82 @@ function App() {
 					<Download /> CSV
 				</button>
 			</div>
-			<div
-				className={
-					view === "split" && !initialMap
-						? "pilot-discovery-grid pilot-split"
-						: "pilot-discovery-grid"
-				}
-			>
-				{view !== "list" && !initialMap && (
-					<div className="boardMap">
-						{!!rows.length && (
-							<p>
-								{rows.filter((l) => Number.isFinite(l.lat) && Number.isFinite(l.lng)).length} of{" "}
-								{rows.length} listings have map coordinates.
-							</p>
-						)}
-						<MapView
-							results={rows}
-							inspect={(l) => detail(lookup(l.id))}
-							choose={(city, state) => {
-								if (tab) {
-									go(0);
-									display("split");
-								}
-								update({ source: "directory", city, state, zip: "" });
-								requestAnimationFrame(() => document.getElementById("criteria")?.scrollIntoView());
-							}}
-						/>
-					</div>
-				)}
-				{view !== "map" && (
-					<div className="scroll">
-						<table>
-							<thead>
-								<tr>
-									<th>
-										<input
-											type="checkbox"
-											aria-label="Select page"
-											checked={!!visible.length && visible.every((l) => picked.includes(l.id))}
-											onChange={(e) =>
-												pick(
-													e.target.checked
-														? [...new Set([...picked, ...visible.map((l) => l.id)])]
-														: picked.filter((id) => !visible.some((l) => l.id === id)),
-												)
-											}
-										/>
-									</th>
-									{["Business", "Location", "Contact details", "Stage", ""].map((t) => (
-										<th key={t}>
-											{t === "Contact details" && !tab && q.source === "registry"
-												? "Registration / filed"
-												: t}
-										</th>
-									))}
-								</tr>
-							</thead>
-							<tbody>
-								{visible.map((l) => (
-									<tr key={l.id} data-selected={picked.includes(l.id)}>
-										<td>
-											<input
-												type="checkbox"
-												aria-label={l.company}
-												checked={picked.includes(l.id)}
-												onChange={() => toggle(l.id)}
-											/>
-										</td>
-										<td>
-											<button type="button" className="link" onClick={() => detail(l)}>
-												{l.company} <ArrowUpRight />
-											</button>
-											<p>
-												{l.category || l.target}{" "}
-												<span className="pilot-source">{l.source || "Manual"}</span>
-											</p>
-										</td>
-										<td>
-											{l.nearby ? "Near " : ""}
-											{[l.city, l.state].filter(Boolean).join(", ") || "Not listed"} {l.zip}
-											<p>{l.address}</p>
-										</td>
-										<td>
-											{l.phone || l.registration || l.email || "Not listed"}
-											<p>{l.phone ? l.email : l.filed}</p>
-										</td>
-										<td>
-											<StatusBadge stage={l.stage || "New"} />
-										</td>
-										<td>
-											<button type="button" onClick={() => (l.stage ? detail(l) : bulk([l.id]))}>
-												{l.stage ? (
-													<>
-														<Check /> View
-													</>
-												) : (
-													<>
-														<Bookmark /> Save
-													</>
-												)}
-											</button>
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
-				)}
+			<div className="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th>
+								<input
+									type="checkbox"
+									aria-label="Select page"
+									checked={!!visible.length && visible.every((l) => picked.includes(l.id))}
+									onChange={(e) =>
+										pick(
+											e.target.checked
+												? [...new Set([...picked, ...visible.map((l) => l.id)])]
+												: picked.filter((id) => !visible.some((l) => l.id === id)),
+										)
+									}
+								/>
+							</th>
+							{["Business", "Location", "Contact details", "Stage", ""].map((t) => (
+								<th key={t}>
+									{t === "Contact details" && !tab && q.source === "registry"
+										? "Registration / filed"
+										: t}
+								</th>
+							))}
+						</tr>
+					</thead>
+					<tbody>
+						{visible.map((l) => (
+							<tr key={l.id} data-selected={picked.includes(l.id)}>
+								<td>
+									<input
+										type="checkbox"
+										aria-label={l.company}
+										checked={picked.includes(l.id)}
+										onChange={() => toggle(l.id)}
+									/>
+								</td>
+								<td>
+									<button type="button" className="link" onClick={() => detail(l)}>
+										{l.company} <ArrowUpRight />
+									</button>
+									<p>
+										{l.category || l.target}{" "}
+										<span className="pilot-source">{l.source || "Manual"}</span>
+									</p>
+								</td>
+								<td>
+									{l.nearby ? "Near " : ""}
+									{[l.city, l.state].filter(Boolean).join(", ") || "Not listed"} {l.zip}
+									<p>{l.address}</p>
+								</td>
+								<td>
+									{l.phone || l.registration || l.email || "Not listed"}
+									<p>{l.phone ? l.email : l.filed}</p>
+								</td>
+								<td>
+									<StatusBadge stage={l.stage || "New"} />
+								</td>
+								<td>
+									<button type="button" onClick={() => (l.stage ? detail(l) : bulk([l.id]))}>
+										{l.stage ? (
+											<>
+												<Check /> View
+											</>
+										) : (
+											<>
+												<Bookmark /> Save
+											</>
+										)}
+									</button>
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
 			</div>
 			{!rows.length && (
 				<p>
@@ -875,23 +823,18 @@ function App() {
 							: "No matches. Try a different keyword or clear the filters."}
 				</p>
 			)}
-			{view !== "map" && (
-				<div className="line">
-					<span>
-						{rows.length ? num * 8 + 1 : 0}–{num * 8 + visible.length} of {rows.length}
-					</span>
-					<button type="button" disabled={!num} onClick={() => turn(num - 1)}>
-						Previous
-					</button>
-					<button
-						type="button"
-						disabled={(num + 1) * 8 >= rows.length}
-						onClick={() => turn(num + 1)}
-					>
-						Next
-					</button>
-				</div>
-			)}
+
+			<div className="line">
+				<span>
+					{rows.length ? num * 8 + 1 : 0}–{num * 8 + visible.length} of {rows.length}
+				</span>
+				<button type="button" disabled={!num} onClick={() => turn(num - 1)}>
+					Previous
+				</button>
+				<button type="button" disabled={(num + 1) * 8 >= rows.length} onClick={() => turn(num + 1)}>
+					Next
+				</button>
+			</div>
 		</section>
 	);
 	const lead = lookup(active);
@@ -970,12 +913,6 @@ function App() {
 					</div>
 					{tab === 0 ? (
 						<div className="line">
-							{q.source === "directory" && (
-								<button type="button" onClick={revealMap}>
-									<MapPin />
-									View map
-								</button>
-							)}
 							<button type="button" onClick={() => open("filters")}>
 								<Bookmark /> Saved searches ({w.queries.length})
 							</button>
@@ -1040,10 +977,10 @@ function App() {
 								reset={() => propose(null)}
 							/>
 						}
-						{initialMap && (
+						{q.source === "directory" && (
 							<MapView
-								results={[]}
-								inspect={detail}
+								results={rows}
+								inspect={(l) => detail(lookup(l.id))}
 								choose={(city, state) => update({ city, state, zip: "" })}
 							/>
 						)}
@@ -1067,7 +1004,7 @@ function App() {
 										pick([]);
 									}}
 								>
-									Business directory
+									Search Business Directory
 								</button>
 								<button
 									type="button"
@@ -1088,7 +1025,7 @@ function App() {
 										pick([]);
 									}}
 								>
-									State registrations
+									Search by State Registration
 								</button>
 							</div>
 							<p>

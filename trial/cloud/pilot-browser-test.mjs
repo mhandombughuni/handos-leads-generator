@@ -49,18 +49,13 @@ try {
 	assert.equal(await page.locator(".filters select").inputValue(), "VA");
 	await click("Save search");
 	await page.getByText("Search saved", { exact: true }).waitFor();
-	for (let cycle = 0; cycle < 3; cycle++) {
-		await click("Split view");
-		await page.locator(".leaflet-container").waitFor();
-		await click("List view");
-	}
 	await page.setViewportSize({ width: 390, height: 844 });
-	await click("State registrations");
-	assert.equal(
-		await page.getByRole("button", { name: "Map view", exact: true }).isDisabled(),
-		true,
-	);
-	await click("Business directory");
+	for (let cycle = 0; cycle < 3; cycle++) {
+		await click("Search by State Registration");
+		await page.locator(".leaflet-container").waitFor({ state: "detached" });
+		await click("Search Business Directory");
+		await page.locator(".leaflet-container").waitFor();
+	}
 	await click("Company profile");
 	await fill("objective", "Arrange a consultation");
 	await click("Save profile");
@@ -127,7 +122,7 @@ try {
 	assert.equal(await page.getByRole("button", { name: "Example Dental", exact: false }).count(), 0);
 	assert.deepEqual(errors, []);
 	process.stdout.write(
-		"Local browser flow passed: criteria preview, save search, views, saved lead, enrollment, simulation, sequence, reporting, responsive sizing and account isolation.",
+		"Local browser flow passed: criteria preview, save search, directory and registry, saved lead, enrollment, simulation, sequence, reporting, responsive sizing and account isolation.",
 	);
 } finally {
 	await browser.close();

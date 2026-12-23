@@ -1,35 +1,12 @@
 // Portable UI adapted from the approved Wix Studio 2 Prospecting Workspace.
 
-import { Sparkles, List, Map, Columns2 } from "lucide-react";
+import { Sparkles } from "lucide-react";
 
 export function StatusBadge({ stage = "New" }) {
 	return (
 		<span className="pilot-status" data-stage={stage}>
 			{stage}
 		</span>
-	);
-}
-
-export function WorkspaceViews({ view, onChange, registry }) {
-	return (
-		<div className="pilot-views" role="group" aria-label="Results view">
-			{[
-				["list", "List view", List],
-				["map", "Map view", Map],
-				["split", "Split view", Columns2],
-			].map(([key, label, Icon]) => (
-				<button
-					key={key}
-					type="button"
-					disabled={registry && key !== "list"}
-					aria-pressed={view === key}
-					onClick={() => onChange(key)}
-				>
-					<Icon />
-					{label}
-				</button>
-			))}
-		</div>
 	);
 }
 

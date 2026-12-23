@@ -204,21 +204,7 @@ input[type="checkbox"] {
 	background: #fff;
 	color: #534192;
 }
-.pilot-discovery-grid {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	gap: 16px;
-	align-items: start;
-}
-.pilot-discovery-grid > * {
-	min-width: 0;
-}
-.pilot-discovery-grid.pilot-split {
-	grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
-}
-.pilot-split .canvas {
-	height: 470px;
-}
+
 .pilot-board {
 	padding: 18px;
 }
@@ -469,17 +455,7 @@ main.auth {
 	font-weight: 650;
 	color: #24263d;
 }
-@media (max-width: 1200px) {
-	.pilot-discovery-grid.pilot-split {
-		grid-template-columns: minmax(0, 1fr);
-	}
-	.pilot-split .map {
-		grid-row: 1;
-	}
-	.pilot-split .canvas {
-		height: 320px;
-	}
-}
+
 @media (max-width: 850px) {
 	nav {
 		width: 100%;
@@ -578,16 +554,11 @@ main.auth {
 	top: 0;
 	z-index: 1;
 }
-.pilot-board .canvas {
-	height: 410px;
-}
+
 .pilot-board .mapfoot {
 	flex-wrap: wrap;
 }
-.pilot-split .boardMap {
-	grid-column: 2;
-	grid-row: 1;
-}
+
 .pilot-board .tools select {
 	background: #3e3a58;
 	appearance: auto;
@@ -651,14 +622,7 @@ main[data-screen="5"] > form button {
 		min-width: 770px;
 	}
 }
-@media (max-width: 1200px) {
-	.pilot-split .boardMap {
-		grid-column: 1;
-	}
-	.pilot-board .canvas {
-		height: 300px;
-	}
-}
+
 @media (max-width: 1080px) {
 	.pilot-composer {
 		grid-template-columns: minmax(0, 1fr);
@@ -680,15 +644,7 @@ main[data-screen="5"] > form button {
 	.pilot-board .line select {
 		width: 100%;
 	}
-	.pilot-board .pilot-views {
-		width: 100%;
-	}
-	.pilot-board .pilot-views button {
-		flex: 1;
-		gap: 4px;
-		padding: 4px;
-		font-size: 12px;
-	}
+
 	.pilot-drawer > .line:first-child {
 		top: -18px;
 	}
@@ -739,19 +695,7 @@ main[data-screen="5"] .line > em:first-child {
 .pilot-views button {
 	white-space: nowrap;
 }
-@media (max-width: 390px) {
-	.pilot-board .pilot-views button {
-		font-size: 11px;
-		gap: 3px;
-		padding-inline: 4px;
-	}
-	.pilot-board .pilot-views svg {
-		width: 14px;
-	}
-	.pilot-board .pilot-views {
-		width: 100%;
-	}
-}
+
 @media (max-width: 650px) {
 	.pilot-board .line.tools button {
 		white-space: normal;
@@ -759,5 +703,11 @@ main[data-screen="5"] .line > em:first-child {
 	.pilot-assistant .pilot-criteria {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@media (max-width: 600px) {
+	.sources button {
+		width: 100%;
 	}
 }

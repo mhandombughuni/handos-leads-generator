@@ -62,7 +62,10 @@ try {
 	await page.locator(".leaflet-container").waitFor();
 	await capture("assistant", ".advisor");
 	assert.equal(await page.locator(".leaflet-container").count(), 1);
-	await click("View map");
+	assert.equal(
+		await page.getByRole("button", { name: /^(View map|Map view|List view|Split view)$/i }).count(),
+		0,
+	);
 	assert.ok(
 		await page.locator(".canvas").evaluate((el) => el.getBoundingClientRect().top < innerHeight),
 	);
@@ -79,7 +82,7 @@ try {
 	await page.locator(".leaflet-container").waitFor();
 	await click("Confirm & search");
 	await page.waitForSelector(".matches article");
-	await page.waitForSelector(".pilot-split .leaflet-interactive");
+	await page.waitForSelector(".map .leaflet-interactive");
 	assert.equal(await page.locator(".matches article").count(), 3);
 	await prompt.fill("How should I qualify leads?");
 	await click("Ask assistant");
@@ -146,11 +149,8 @@ try {
 	await page.getByText("Business details").waitFor();
 	await capture("drawer", "dialog");
 	await click("Close");
-	await click("Map view");
+
 	await page.waitForSelector(".leaflet-interactive:visible");
-	assert.equal(await page.locator("tbody").count(), 0);
-	await click("Split view");
-	await capture("split", ".pilot-board");
 	await page.waitForSelector("tbody tr");
 	await page.waitForFunction(() => document.querySelectorAll(".leaflet-tile-loaded").length > 3);
 	await page.waitForFunction(
@@ -184,7 +184,7 @@ try {
 	await page.waitForFunction(() => Boolean(document.querySelector(".filters select").value));
 	await page.locator("dialog.drawer").waitFor();
 	await click("Close");
-	await click("List view");
+
 	await page.getByLabel("Select page").check();
 	await capture("list", ".pilot-board");
 	await click("Review enrollment");
