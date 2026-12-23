@@ -28,7 +28,7 @@ import L from "leaflet";
 import cities from "../../../lib/us-map-cities.json";
 import { nearestCity } from "../../../lib/map-location";
 import { StatusBadge } from "./pilot-ui";
-import { Sparkles } from "lucide-react";
+import { Sparkles, LocateFixed, Building2, Landmark } from "lucide-react";
 import { steps, experiment, stops, merge } from "../shared";
 const tabs = [
 	"Prospecting",
@@ -116,6 +116,8 @@ function MapView({ results, choose, inspect }) {
 	effect(() => {
 		callback.current = choose;
 	}, [choose]);
+	const [fit, refit] = state(0);
+	const plotted = results.filter((l) => Number.isFinite(l.lat) && Number.isFinite(l.lng)).length;
 	const [note, set] = state("Open a pin for lead details. Click elsewhere to set a search area.");
 	effect(() => {
 		const m = (map.current = L.map(box.current, {
@@ -131,14 +133,14 @@ function MapView({ results, choose, inspect }) {
 			attribution:
 				'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 		})
-			.on("tileerror", () => set("Map tiles unavailable. Use city, state or ZIP above."))
+			.on("tileerror", () => set("Map tiles unavailable. Use city, state or ZIP below."))
 			.addTo(m);
 		markers.current = L.layerGroup().addTo(m);
 		let pin;
 		m.on("click", (e) => {
 			const match = nearestCity(cities, e.latlng.lat, e.latlng.lng);
 			if (!match) {
-				set("Zoom closer to a US city or type a location above.");
+				set("Zoom closer to a US city or type a location below.");
 				return;
 			}
 			pin?.remove();
@@ -150,9 +152,14 @@ function MapView({ results, choose, inspect }) {
 			callback.current(match.city[0], match.city[1]);
 			set(match.label + " selected. Search to update results.");
 		});
+		let previousWidth = box.current.clientWidth;
 		const observer = new ResizeObserver(() => {
 			if (box.current?.isConnected) {
 				m.invalidateSize({ animate: false });
+				if (previousWidth !== box.current.clientWidth) {
+					previousWidth = box.current.clientWidth;
+					refit((n) => n + 1);
+				}
 			}
 		});
 		observer.observe(box.current);
@@ -180,8 +187,8 @@ function MapView({ results, choose, inspect }) {
 				bubblingMouseEvents: false,
 				color: "#fff",
 				weight: 2,
-				radius: 7,
-				fillColor: "#694dc5",
+				radius: 8,
+				fillColor: "#4a2eef",
 				fillOpacity: 0.95,
 			})
 				.bindTooltip(tip)
@@ -204,9 +211,22 @@ function MapView({ results, choose, inspect }) {
 				{ animate: false, padding: [8, 8] },
 			);
 		}
-	}, [pointsKey]);
+	}, [pointsKey, fit]);
 	return (
 		<section className="map">
+			<div className="mapbar">
+				<h2>
+					<MapPin />
+					Prospect map
+				</h2>
+				<span>
+					{results.length ? plotted + " of " + results.length + " mapped" : "United States"}
+				</span>
+				<button type="button" onClick={() => refit((n) => n + 1)}>
+					<LocateFixed />
+					{plotted ? "Fit results" : "Recenter"}
+				</button>
+			</div>
 			<div ref={box} className="canvas" aria-label="Interactive US prospect map" />
 			<div className="mapfoot">
 				<MapPin />
@@ -214,6 +234,67 @@ function MapView({ results, choose, inspect }) {
 				<a href="https://www.geonames.org/">GeoNames</a>
 			</div>
 		</section>
+	);
+}
+function ResponseTrend({ events }) {
+	const series = ["Opened", "Replied", "Booked"];
+	const totals = series.map(() => new Set());
+	const daily = new Map();
+	for (const event of [...events].sort((a, b) => a.at - b.at)) {
+		const index = series.indexOf(event.kind);
+		if (index >= 0) {
+			totals[index].add(event.id);
+		}
+		daily.set(
+			day(event.at),
+			totals.map((set) => set.size),
+		);
+	}
+	const values = [...daily.values()];
+	const peak = Math.max(1, ...values.flat());
+	return (
+		<figure className="trend">
+			<figcaption>Cumulative responses · unique leads by activity date</figcaption>
+			<div className="trendKeys">
+				{series.map((name, i) => (
+					<span key={name}>
+						<i />
+						{name} <b>{totals[i].size}</b>
+					</span>
+				))}
+			</div>
+			{values.length > 1 && (
+				<>
+					<svg
+						viewBox="0 0 700 140"
+						preserveAspectRatio="none"
+						role="img"
+						aria-label="Cumulative simulated responses across selected dates"
+					>
+						{[10, 50, 90, 130].map((y) => (
+							<line key={y} x1={0} x2={700} y1={y} y2={y} stroke="#ced8ed" />
+						))}
+						{series.map((name, i) => (
+							<polyline
+								key={name}
+								fill="none"
+								vectorEffect="non-scaling-stroke"
+								strokeWidth={3}
+								points={values
+									.map((v, j) =>
+										[(j * 700) / (values.length - 1), 130 - (120 * v[i]) / peak].join(","),
+									)
+									.join(" ")}
+							/>
+						))}
+					</svg>
+					<div className="line">
+						<span>{[...daily.keys()][0]}</span>
+						<span>{[...daily.keys()].at(-1)}</span>
+					</div>
+				</>
+			)}
+		</figure>
 	);
 }
 function Stats({ items }) {
@@ -844,7 +925,13 @@ function App() {
 			{tabs.map((t, i) => {
 				const Icon = icons[i];
 				return (
-					<button type="button" className={tab === i ? "active" : ""} key={t} onClick={() => go(i)}>
+					<button
+						type="button"
+						aria-current={tab === i ? "page" : undefined}
+						className={tab === i ? "active" : ""}
+						key={t}
+						onClick={() => go(i)}
+					>
 						<Icon />
 						{t}
 					</button>
@@ -1004,7 +1091,7 @@ function App() {
 										pick([]);
 									}}
 								>
-									Search Business Directory
+									<Building2 /> Search Business Directory
 								</button>
 								<button
 									type="button"
@@ -1025,7 +1112,7 @@ function App() {
 										pick([]);
 									}}
 								>
-									Search by State Registration
+									<Landmark /> Search by State Registration
 								</button>
 							</div>
 							<p>
@@ -1238,7 +1325,7 @@ function App() {
 									Run due messages ({due.length})
 								</button>
 							</div>
-							<h2>Enrolled leads</h2>
+							<h2>Enrolled leads · {c.members.length}</h2>
 							{!c.members.length && (
 								<button type="button" onClick={() => go(1)}>
 									Choose saved leads <ChevronRight />
@@ -1255,7 +1342,8 @@ function App() {
 										{lookup(m.id)?.company}
 									</button>
 									<span>
-										Variant {m.variant} · {m.sent}/3 sent
+										Variant {m.variant} · {m.sent}/3 sent{" "}
+										<progress aria-label="Sequence progress" value={m.sent} max="3" />
 									</span>
 									<StatusBadge
 										stage={m.stopped || (m.sent === 3 ? "Complete" : "Due " + date(m.due))}
@@ -1360,6 +1448,7 @@ function App() {
 						/>
 						<section className="panel">
 							<h2>Outreach over time</h2>
+							{!!selected.length && <ResponseTrend events={selected} />}
 							<p>Choose a day to inspect its activity.</p>
 							{[...new Set(selected.map((e) => day(e.at)))].map((d) => {
 								const n = selected.filter((e) => day(e.at) === d).length;

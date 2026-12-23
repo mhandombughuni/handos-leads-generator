@@ -309,7 +309,7 @@ form,
 	isolation: isolate;
 }
 .canvas {
-	height: clamp(245px, 32vh, 390px);
+	height: clamp(450px, 52svh, 500px);
 	background: #dceaf0;
 }
 .mapfoot {
@@ -534,7 +534,7 @@ footer {
 		gap: 10px;
 	}
 	.canvas {
-		height: 240px;
+		height: clamp(310px, 52svh, 460px);
 	}
 	input,
 	select,

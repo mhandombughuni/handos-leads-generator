@@ -15,7 +15,10 @@ try {
 				.first()
 				.evaluate((el) => el.scrollIntoView({ block: "start" }));
 			await page.evaluate(() => window.scrollBy(0, -(innerWidth < 650 ? 148 : 90)));
-			await page.screenshot({ path: "/tmp/wix-" + name + "-" + width + ".png" });
+			await page.screenshot({
+				animations: "disabled",
+				path: "/tmp/wix-" + name + "-" + width + ".png",
+			});
 			assert.ok(
 				await page.evaluate(
 					() =>
@@ -60,6 +63,28 @@ try {
 	const prompt = page.getByLabel("How can I help today?");
 	await prompt.waitFor();
 	await page.locator(".leaflet-container").waitFor();
+	for (const [width, height] of [
+		[1440, 723],
+		[768, 1024],
+		[390, 844],
+		[1470, 980],
+	]) {
+		await page.setViewportSize({ width, height });
+		const mapHeight = await page
+			.locator(".canvas")
+			.evaluate((el) => el.getBoundingClientRect().height);
+		assert.ok(
+			Math.abs(
+				mapHeight -
+					Math.min(width > 850 ? 500 : 460, Math.max(width > 850 ? 450 : 310, height * 0.52)),
+			) < 1,
+		);
+		assert.ok(
+			await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+			"Workspace overflow at " + width,
+		);
+	}
+	await click("Recenter");
 	await capture("assistant", ".advisor");
 	assert.equal(await page.locator(".leaflet-container").count(), 1);
 	assert.equal(
@@ -209,6 +234,7 @@ try {
 	await click("Preview");
 	await click("Analytics");
 	await capture("analytics", "main");
+	assert.equal(await page.locator(".trendKeys b").nth(1).textContent(), "1");
 	await page.getByText("Campaign performance").waitFor();
 	await click("Company profile");
 	await capture("profile", "main");

@@ -1,6 +1,6 @@
 // Portable UI adapted from the approved Wix Studio 2 Prospecting Workspace.
 
-import { Sparkles } from "lucide-react";
+import { Sparkles, ArrowRight } from "lucide-react";
 
 export function StatusBadge({ stage = "New" }) {
 	return (
@@ -35,10 +35,7 @@ export function ProspectingAssistant({
 				</div>
 				<div>
 					<h2>AI Prospecting Assistant</h2>
-					<p>
-						Find businesses, get workspace help or rewrite an email. Review suggestions before
-						searching.
-					</p>
+					<p>Build a shortlist, compare prospects or sharpen your next email.</p>
 				</div>
 				<span className="pilot-assistant-label">{mode}</span>
 			</div>
@@ -46,7 +43,9 @@ export function ProspectingAssistant({
 				className="pilot-prompt brief"
 				onSubmit={(e) => {
 					e.preventDefault();
-					run(prompt);
+					if (prompt.trim()) {
+						run(prompt.trim());
+					}
 				}}
 			>
 				<label htmlFor="prospect-prompt">How can I help today?</label>
@@ -60,20 +59,20 @@ export function ProspectingAssistant({
 					onChange={(e) => setPrompt(e.target.value)}
 					placeholder={"Find " + (targets[0] || "businesses") + " near Fairfax, VA"}
 				/>
-				<button type="submit" className="primary" disabled={disabled || !prompt.trim()}>
-					<Sparkles /> Ask assistant
+				<button type="submit" className="primary" disabled={disabled}>
+					Ask assistant <ArrowRight />
 				</button>
 			</form>
 			{targets.length > 0 && (
 				<div className="pilot-suggestions">
-					<span>Based on your profile</span>
+					<span>Quick starts</span>
 					{targets.map((t) => (
 						<button
 							key={t}
 							disabled={disabled}
 							type="button"
 							onClick={() => {
-								setPrompt("Find " + t);
+								setPrompt("Find " + t + (profile.geography ? " in " + profile.geography : ""));
 								document.getElementById("prospect-prompt")?.focus();
 							}}
 						>
