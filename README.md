@@ -1,3 +1,27 @@
+# Prospecting Studio · local AI review
+
+The current app lives in [trial/cloud](trial/cloud). This branch adds an invitation-only review build with fictional local listings, a rules-based assistant and simulated campaigns. The hosted client trial is independent. The Next.js project below is a separate legacy application.
+
+Use Node 24.11+ within Node 24 and npm. From the repository root run
+
+```sh
+npm ci
+cd trial/cloud
+npm ci
+```
+
+Create a private, ignored `.dev.vars` file in that directory with one assignment named `INVITE`. Use a fresh local-only value. Keep existing files private and never copy a hosted secret. Leave all stage and provider overrides unset.
+
+```sh
+npm run dev -- --port 8792
+```
+
+Open [localhost:8792](http://localhost:8792), register with the local invitation and a fictional profile, then try “Find hotels in Denver, CO”. Use the same browser and hostname throughout. Run `node prepare.mjs` after editing client files during development. Map tiles can load from OpenStreetMap in a normal browser.
+
+See the [review guide](trial/cloud/REVIEW.md) for verification, source terms, stage settings, costs, migration, rollback and approval gates. Use `npm run build` inside trial/cloud for a local bundle. Do not run the deployment script during review.
+
+---
+
 # Handos Lead Engine
 
 A runnable Next.js + React + TypeScript MVP with local SQLite persistence, seeded fictional businesses, consultative outreach, campaign enrollment, A/B allocation, and live-refreshing analytics. No API keys are needed for the demo. Outbound email is disabled by default. Optional Hunter verification and SendGrid delivery are implemented; see [live setup](LIVE-SETUP.md).
