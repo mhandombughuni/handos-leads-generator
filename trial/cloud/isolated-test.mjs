@@ -193,3 +193,45 @@ db.close();
 process.stdout.write(
 	"Isolated API, workspace, quota, source retries, assistant cache, simulation, Stripe and revocation checks passed.\n",
 );
+await build({
+	entryPoints: ["src/discovery.js"],
+	outfile: "generated/test-discovery.mjs",
+	loader: { ".txt": "text" },
+	platform: "node",
+	format: "esm",
+	bundle: true,
+});
+const { discover } = await import("./generated/test-discovery.mjs");
+try {
+	const node = {
+		id: 1,
+		type: "node",
+		lat: 39,
+		lon: -105,
+		tags: { name: "Fictional hotel", tourism: "hotel" },
+	};
+	globalThis.fetch = async () =>
+		Response.json({ elements: [node, node, null, { ...node, id: 2, tags: { name: [] } }] });
+	const directory = await discover(
+		{ target: "Hotels", city: "Denver", state: "CO", page: 0, source: "directory" },
+		() => {},
+	);
+	assert.equal(directory.leads.length, 1);
+	assert.equal(directory.leads[0].inferredState, true);
+	for (const state of ["NY", "CO"]) {
+		const row =
+			state === "NY"
+				? { current_entity_name: "Example", dos_id: "123" }
+				: { entityname: "Example", entityid: "123" };
+		let endpoint;
+		globalThis.fetch = async (url) => {
+			endpoint = url;
+			return Response.json([row, row, {}, null]);
+		};
+		const data = await discover({ state, target: "Example", source: "registry" }, () => {});
+		assert.equal(data.leads.length, 1);
+		assert.ok(endpoint.includes(state === "NY" ? "n9v6-gdp6" : "4ykn-tg5h"));
+	}
+} finally {
+	globalThis.fetch = realFetch;
+}

@@ -72,3 +72,12 @@ it("accepts validated proposals and falls back after a timeout", async () => {
 	});
 	expect(fallback.mode).toContain("Simulated");
 });
+it("never scores inferred states as reported geography", async () => {
+	const result = await assist({
+		...request,
+		task: "assessment",
+		criteria: { state: "CO", target: "Hotels" },
+		leads: [{ id: "local", company: "Example", state: "CO", inferredState: true }],
+	});
+	expect(result.items[0].score).toBe(0);
+});

@@ -165,7 +165,12 @@ export function Recommendations({
 									</button>
 									<small>Source facts</small>
 									<p>
-										{[l.category, l.nearby ? "Near " + l.city : l.city, l.state, l.registration]
+										{[
+											l.category,
+											l.nearby ? "Near " + l.city : l.city,
+											l.inferredState ? l.state + " (estimated)" : l.state,
+											l.registration,
+										]
 											.filter(Boolean)
 											.join(" · ")}
 									</p>

@@ -177,6 +177,7 @@ function evidence(l, q, p) {
 	const name = matches(l.company, q.target);
 	const location = Boolean(
 		!l.nearby &&
+		!(q.state && l.inferredState) &&
 		(q.zip
 			? l.zip?.slice(0, 5) === q.zip
 			: (q.city || q.state) &&

@@ -122,7 +122,36 @@ function markets({ city, state, zip, page }) {
 	}
 	return centers.slice(page * 6, page * 6 + 6);
 }
+async function readListingResponse(response) {
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	let raw = "",
+		bytes = 0;
+	while (true) {
+		const { done, value } = await reader.read();
+		if (done) {
+			break;
+		}
+		bytes += value.byteLength;
+		if (bytes > 1_000_000) {
+			await reader.cancel();
+			throw Error("Source response too large");
+		}
+		raw += decoder.decode(value, { stream: true });
+	}
+	return JSON.parse(raw + decoder.decode());
+}
 function normalize(item, places, target) {
+	if (
+		!Number.isSafeInteger(item?.id) ||
+		item.id <= 0 ||
+		!["node", "way", "relation"].includes(item.type)
+	) {
+		return null;
+	}
+	if (Object.values(item.tags || {}).some((v) => typeof v !== "string" || v.length > 500)) {
+		return null;
+	}
 	const tags = item.tags || {},
 		{ lat, lon: lng } = item.center || item;
 	if (!tags.name || !Number.isFinite(lat) || !Number.isFinite(lng)) {
@@ -155,6 +184,7 @@ function normalize(item, places, target) {
 		city: tags["addr:city"] || near[0],
 		state: tags["addr:state"] || near[1],
 		nearby: !tags["addr:city"],
+		inferredState: !tags["addr:state"],
 		zip: tags["addr:postcode"] || "",
 		address: [tags["addr:housenumber"], tags["addr:street"], tags["addr:unit"]]
 			.filter(Boolean)
@@ -196,7 +226,7 @@ async function directory(params, charge) {
 				await response.body?.cancel();
 				continue;
 			}
-			const result = await response.json();
+			const result = await readListingResponse(response);
 			if (!result.remark && Array.isArray(result.elements)) {
 				payload = result;
 				break;
@@ -211,6 +241,7 @@ async function directory(params, charge) {
 		);
 	}
 	const found = payload.elements
+		.slice(0, 45)
 		.map((item) => normalize(item, places, params.target))
 		.filter(Boolean);
 	const leads = [...new Map(found.map((l) => [l.id, l])).values()];
@@ -283,7 +314,7 @@ async function registry({ target, state, city, zip }, charge) {
 			signal: AbortSignal.timeout(18_000),
 		});
 		if (response.ok) {
-			rows = await response.json();
+			rows = await readListingResponse(response);
 		}
 	} catch {
 		rows = null;
@@ -301,7 +332,20 @@ async function registry({ target, state, city, zip }, charge) {
 			(co ? "Good standing · Principal city" : "Active filings · Service of process city") +
 			" may differ from operating location.",
 		more: false,
-		leads: rows.map((r) => ({
+		leads: [
+			...new Map(
+				rows
+					.slice(0, 40)
+					.filter(
+						(r) =>
+							typeof r?.[name] === "string" &&
+							r[name].trim() &&
+							/^\d{1,24}$/.test(String(r[id])) &&
+							Object.values(r).every((v) => typeof v === "string" && v.length <= 500),
+					)
+					.map((r) => [r[id], r]),
+			).values(),
+		].map((r) => ({
 			id: state + "-" + r[id],
 			company: r[name],
 			source,
