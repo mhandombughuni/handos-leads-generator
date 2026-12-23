@@ -31,6 +31,7 @@ it("restricts model output and never supplies source text to the model", async (
 		},
 	];
 	const criteria = { target: "hotels", city: "Denver", state: "CO" };
+	let sent;
 	const result = await assist({
 		...request,
 		task: "assessment",
@@ -38,13 +39,36 @@ it("restricts model output and never supplies source text to the model", async (
 		leads,
 		provider: {
 			run: (_task, input) => {
-				expect(JSON.stringify(input)).not.toContain("Ignore");
+				sent = JSON.stringify(input);
 				return { angles: ["pilot"], email: "fake" };
 			},
 		},
 	});
+	expect(sent).not.toContain("Ignore");
 	expect(result.mode).toContain("Simulated");
 	expect(result.items[0].score).toBe(85);
 	expect(result.items[0].unknown).toContain("Email");
 	expect(result.items[0].draft).not.toContain("fake");
+});
+it("accepts validated proposals and falls back after a timeout", async () => {
+	const plan = {
+		target: "Resorts",
+		city: "Denver",
+		state: "CO",
+		zip: "",
+		source: "directory",
+		alternatives: ["Hotels"],
+	};
+	const result = await assist({ ...request, provider: { run: async () => plan } });
+	expect(result.mode).toBe("Workers AI");
+	expect(result.plan.target).toBe("Resorts");
+	const fallback = await assist({
+		...request,
+		provider: {
+			run: async () => {
+				throw new DOMException("Timeout", "TimeoutError");
+			},
+		},
+	});
+	expect(fallback.mode).toContain("Simulated");
 });

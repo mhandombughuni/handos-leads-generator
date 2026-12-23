@@ -36,6 +36,9 @@ export function workersAI(env) {
 	return {
 		model,
 		async run(task, input) {
+			if (new TextEncoder().encode(JSON.stringify(input)).length > 6500) {
+				throw Error("Input too large");
+			}
 			const response = await fetch(
 				"https://api.cloudflare.com/client/v4/accounts/" +
 					encodeURIComponent(env.AI_ACCOUNT_ID) +

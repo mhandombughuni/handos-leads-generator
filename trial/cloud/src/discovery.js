@@ -48,6 +48,9 @@ const groups = [
 	[/technolog|software/, "office", "it|telecommunication|software"],
 	[/manufactur|industr/, "industrial|man_made", "factory|works|manufacture"],
 ];
+class SourceError extends Error {
+	name = "SourceError";
+}
 const headers = { "User-Agent": "HandosProspectingStudio/1.0 (+https://handos.co)" };
 const keyword = (value) =>
 	value
@@ -58,7 +61,7 @@ const keyword = (value) =>
 function selector(target) {
 	const word = keyword(target);
 	if (word.length < 2) {
-		throw Error("Enter a business name or category.");
+		throw new SourceError("Enter a business name or category.");
 	}
 	if (target.startsWith('"') && target.endsWith('"')) {
 		return '["name"~"' + word.replaceAll(" ", "[ _-]+") + '",i]';
@@ -96,7 +99,7 @@ function markets({ city, state, zip, page }) {
 	if (zip) {
 		const point = postal(zip);
 		if (!point) {
-			throw Error("ZIP not found. Try a US city and state.");
+			throw new SourceError("ZIP not found. Try a US city and state.");
 		}
 		return [point];
 	}
@@ -107,10 +110,10 @@ function markets({ city, state, zip, page }) {
 				keyword(c[0]) === (keyword(city) === "new york" ? "new york city" : keyword(city)),
 		);
 		if (!matches.length) {
-			throw Error("City not indexed. Try a nearby ZIP code.");
+			throw new SourceError("City not indexed. Try a nearby ZIP code.");
 		}
 		if (matches.length > 1 && !state) {
-			throw Error("Choose a state for this city.");
+			throw new SourceError("Choose a state for this city.");
 		}
 		return matches.slice(0, 1);
 	}
@@ -169,7 +172,7 @@ function normalize(item, places, target) {
 async function directory(params, charge) {
 	const places = markets(params);
 	if (!places.length) {
-		throw Error("No more markets.");
+		throw new SourceError("No more markets.");
 	}
 	const filter = selector(params.target);
 	const statements = places.map(([, , lat, lng]) => {
@@ -203,7 +206,7 @@ async function directory(params, charge) {
 		}
 	}
 	if (!payload) {
-		throw Error(
+		throw new SourceError(
 			"The public map directory is busy. Retry in a moment, narrow the area, or choose State registrations.",
 		);
 	}
@@ -228,11 +231,11 @@ const quote = (v) => "'" + v.toUpperCase().replaceAll("'", "''").replaceAll(/[%_
 async function registry({ target, state, city, zip }, charge) {
 	const co = state === "CO";
 	if (!co && state !== "NY") {
-		throw Error("Select Colorado or New York for registration searches.");
+		throw new SourceError("Select Colorado or New York for registration searches.");
 	}
 	const dataset = co
 		? "https://data.colorado.gov/resource/4ykn-tg5h.json"
-		: "https://data.ny.gov/resource/p66s-i79p.json";
+		: "https://data.ny.gov/resource/n9v6-gdp6.json";
 	const [name, id, town, region, postalCode, type, date] = co
 		? [
 				"entityname",
@@ -254,7 +257,7 @@ async function registry({ target, state, city, zip }, charge) {
 			];
 	const term = quote(target).slice(1, -1).trim();
 	if (term.length < 2) {
-		throw Error("Enter at least two letters of a registered company name.");
+		throw new SourceError("Enter at least two letters of a registered company name.");
 	}
 	const clauses = ["upper(" + name + ") like '%" + term + "%'"];
 	if (co) {
@@ -286,7 +289,9 @@ async function registry({ target, state, city, zip }, charge) {
 		rows = null;
 	}
 	if (!Array.isArray(rows)) {
-		throw Error("The state registry did not respond. Try a different keyword or retry later.");
+		throw new SourceError(
+			"The state registry did not respond. Try a different keyword or retry later.",
+		);
 	}
 	const source = co ? "Colorado SOS" : "New York DOS";
 	return {

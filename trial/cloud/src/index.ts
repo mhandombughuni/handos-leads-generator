@@ -35,6 +35,8 @@ export default {
 			return ctx.exports.Trial.getByName("workspace-v1").fetch(request);
 		}
 		if (
+			(request.headers.has("Origin") &&
+				request.headers.get("Origin") !== new URL(request.url).origin) ||
 			request.method !== "POST" ||
 			request.headers.get("X-Trial") !== "1" ||
 			request.headers.get("Content-Type") !== "application/json"
