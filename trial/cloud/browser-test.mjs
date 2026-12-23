@@ -36,8 +36,16 @@ try {
 		await fill(k, v);
 	}
 	await click("Create account");
-	await page.getByPlaceholder("Find hotels in Denver, CO").fill("Find hotels in Denver, CO");
-	await click("Propose criteria");
+	const prompt = page.getByLabel("How can I help today?");
+	await prompt.waitFor();
+	assert.equal(await page.locator(".brief input").count(), 1);
+	await prompt.fill("How should I qualify leads?");
+	await click("Ask assistant");
+	await page.getByText("Prioritize evidence of fit before contact availability.").waitFor();
+	assert.equal(await page.locator(".proposal li").count(), 3);
+	assert.equal(await page.locator("tbody tr").count(), 0);
+	await prompt.fill("Find hotels in Denver, CO");
+	await click("Ask assistant");
 	await page.getByText("Review the search fields below").waitFor();
 	assert.equal(await page.locator("tbody tr").count(), 0);
 	assert.equal(await page.locator(".filters select").inputValue(), "CO");
@@ -46,7 +54,12 @@ try {
 	await page.locator(".filters input").first().fill("Restaurants");
 	await click("Confirm & search");
 	await page.waitForSelector("tbody tr");
-	await click("Analyze matches");
+	const count = await page.locator("tbody tr").count();
+	await prompt.fill("How do I approach these businesses?");
+	await click("Ask assistant");
+	await page.getByText("Open with a question about their priorities.").waitFor();
+	assert.equal(await page.locator("tbody tr").count(), count);
+	await click("Analyze current results");
 	await page.waitForSelector(".matches article");
 	for (const width of [390, 1470]) {
 		await page.setViewportSize({ width, height: 980 });

@@ -22,8 +22,14 @@ const plan = z.strictObject({
 });
 const angles = ["priorities", "pilot", "referral"];
 const assessment = z.strictObject({ angles: z.array(z.enum(angles)).max(50) });
-const schemas = { plan, assessment };
+const advice = z.strictObject({
+	topic: z.enum(["target", "qualify", "outreach", "followup", "registry", "expand"]),
+	angle: z.enum(angles),
+});
+const schemas = { plan, assessment, advice };
 const tasks = {
+	advice:
+		"Choose the most useful prospecting workflow for this question and profile. target selects an audience, qualify prioritizes leads, expand improves coverage, registry finds filings, outreach starts a conversation, followup handles silence. Choose priorities for discovery, pilot for testing interest, referral for finding the right person.",
 	plan: "Translate the request into one US directory category or registry legal-name keyword, optional city, two-letter state and five-digit ZIP. Leave unspecified location fields empty. Registry only for NY and CO. Suggest up to three related specific sub-sectors. Do not add facts.",
 	assessment:
 		"For each evidence vector, in order, choose an outreach approach for the stated objective. priorities asks about current priorities, pilot proposes a small trial, referral asks who is responsible. Never infer a need or invent evidence.",
@@ -109,7 +115,7 @@ export function parseBrief(raw, profile) {
 	const source = /registr|registered|filings|incorporated/i.test(brief) ? "registry" : "directory";
 	const target = parts[0]
 		.replace(
-			/^(?:please |find |show |me |look for |search for |identify |target |i want |to |reach |local |newly |registered |companies named |businesses named |\d+ )+/i,
+			/^(?:(?:could|would|can) you |please |give me |list |locate |find |show |me |look for |search for |identify |target |i want |i am looking for |i’m looking for |to |prospect for |prospect |reach |local |newly |registered |companies named |businesses named |\d+ )+/i,
 			"",
 		)
 		.trim();
@@ -252,6 +258,89 @@ function recommendation(l, e, p, goal, angle) {
 		p.company;
 	return { id: l.id, score, reasons, confidence, unknown, next, angle: focus, goal, draft };
 }
+function coaching(brief, profile, goal, choice) {
+	const topic =
+		choice?.topic ||
+		[
+			[/follow.?up|no reply|no response|silence/i, "followup"],
+			[/registr|filing|incorporat/i, "registry"],
+			[/qualif|prioriti|rank|compar|score|which of|these (leads|prospects)|best leads/i, "qualify"],
+			[/pitch|outreach|email|message|approach|contact|reach out|say to|introduce/i, "outreach"],
+			[/expand|too few|more leads|no results|where|location/i, "expand"],
+		].find(([pattern]) => pattern.test(brief))?.[1] ||
+		"target";
+	const target = profile.targets.split(",")[0].trim() || "one customer segment";
+	const market = profile.geography || "one city you serve";
+	const angle =
+		choice?.angle ||
+		(/pilot|test|trial/i.test(goal + " " + brief)
+			? "pilot"
+			: /decision|person|who/i.test(brief)
+				? "referral"
+				: "priorities");
+	const opener =
+		angle === "pilot"
+			? "Would a small pilot of " + profile.offer + " be useful to your team?"
+			: angle === "referral"
+				? "Who would be the right person to ask about " + profile.offer + "?"
+				: "How does your team currently handle " + profile.offer + "?";
+	const [summary, ...steps] = {
+		target: [
+			"Start with a narrow customer group for " + profile.company + ".",
+			"Try " +
+				target +
+				" in " +
+				market +
+				". Treat their need for " +
+				profile.offer +
+				" as a hypothesis.",
+			"Compare five listings for relevant activity and location. Save two that you can verify.",
+			"Test a second segment in the same area and compare how many fit.",
+		],
+		qualify: [
+			"Prioritize evidence of fit before contact availability.",
+			"Compare the reported activity and location with " + profile.targets + " in " + market + ".",
+			"Open the source record. A filing address alone cannot confirm an operating location.",
+			"Save the strongest matches and check who handles " + profile.offer + " before drafting.",
+		],
+		outreach: [
+			"Open with a question about their priorities.",
+			"Verify a detail in the listing before mentioning it. Avoid assumptions about their needs.",
+			"Try asking “" + opener + "”",
+			"Review a draft for one match and remove any claim you cannot support.",
+		],
+		followup: [
+			"Give the prospect one clear reason to respond.",
+			"Check for a reply, opt-out or prior objection first. Stop if they declined.",
+			"If appropriate, ask “" + opener + "”",
+			"Record the outcome and pause the sequence if interest is unclear.",
+		],
+		registry: [
+			"Use a registration search to verify a legal entity.",
+			"Choose Colorado or New York and use a distinctive legal-name keyword.",
+			"Check the filing date and entity ID against the linked source.",
+			"Verify the operating location separately before saving a prospect.",
+		],
+		expand: [
+			"Change one search filter at a time.",
+			"Start with " + target + " in " + market + " and record how many matches qualify.",
+			"Try a nearby ZIP with the same category, then test a related category in the original ZIP.",
+			"Compare verified matches per search and remove duplicates before saving.",
+		],
+	}[topic];
+	return { summary, steps, topic };
+}
+function asksAdvice(text) {
+	return (
+		!/^(?:(?:could|would|can) you |please )?(?:find|show|list|search|look for|identify|give me|locate)\b/i.test(
+			text,
+		) &&
+		(/^(?:how|why|who|what|which|when|where|should|can|could|would|is|are|do|does|help|advise|recommend|suggest|write|draft|compare|rank|explain|prioritize|tell me|tips)\b/i.test(
+			text,
+		) ||
+			text.endsWith("?"))
+	);
+}
 // The provider receives only match flags for listing analysis. It cannot author facts, URLs or scores.
 export async function assist({
 	task,
@@ -268,6 +357,8 @@ export async function assist({
 		.trim()
 		.max(140)
 		.parse(objective || profile.objective || "Start a conversation");
+	const question = task === "plan" && asksAdvice(brief.trim());
+	const operation = question ? "advice" : task;
 	const baseline = task === "plan" ? parseBrief(brief, profile) : null;
 	const vectors = leads.map((l) => evidence(l, criteria, profile));
 	const input = baseline
@@ -277,7 +368,7 @@ export async function assist({
 	if (provider) {
 		reserve();
 		try {
-			const candidate = schemas[task].parse(await provider.run(task, input));
+			const candidate = schemas[operation].parse(await provider.run(operation, input));
 			if (task === "plan" || candidate.angles.length === leads.length) {
 				output = candidate;
 			}
@@ -290,6 +381,9 @@ export async function assist({
 		: provider
 			? "Simulated · model unavailable or invalid output"
 			: "Simulated · rules only";
+	if (question) {
+		return { mode, advice: coaching(brief, profile, goal, output) };
+	}
 	if (baseline) {
 		return { mode, plan: guidance(output || baseline, profile) };
 	}

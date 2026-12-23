@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Sparkles, ArrowRight } from "lucide-react";
 
-export function Planner({ profile, busy, run, proposal, goal, setGoal, apply, reset, mode }) {
+export function Planner({ profile, busy, run, proposal, hasResults, analyze, apply, reset, mode }) {
 	const [brief, setBrief] = useState("");
 	return (
 		<section className="panel advisor" id="advisor">
@@ -11,10 +11,6 @@ export function Planner({ profile, busy, run, proposal, goal, setGoal, apply, re
 				</h2>
 				<em>{proposal?.mode || mode}</em>
 			</div>
-			<p>
-				Plan a search for {profile.company} · {profile.offer}. You’ll review the criteria before
-				searching.
-			</p>
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
@@ -23,12 +19,13 @@ export function Planner({ profile, busy, run, proposal, goal, setGoal, apply, re
 				className="brief"
 			>
 				<label>
-					Who do you want to reach?
+					How can I help today?
 					<input
 						required
 						minLength={4}
 						maxLength={400}
-						placeholder="Find hotels in Denver, CO"
+						disabled={busy}
+						placeholder="Find hotels in Denver, CO or ask how to qualify leads"
 						value={brief}
 						onChange={(e) => {
 							setBrief(e.target.value);
@@ -36,26 +33,66 @@ export function Planner({ profile, busy, run, proposal, goal, setGoal, apply, re
 						}}
 					/>
 				</label>
-				<label>
-					Commercial objective
-					<input
-						value={goal}
-						maxLength={140}
-						onChange={(e) => {
-							setGoal(e.target.value);
-							reset();
-						}}
-						placeholder="Arrange a pilot"
-					/>
-				</label>
 				<button type="submit" disabled={busy} className="primary">
-					Propose criteria <ArrowRight />
+					Ask assistant <ArrowRight />
 				</button>
 			</form>
-			{proposal && (
+			{proposal?.advice && (
+				<div className="proposal" role="status">
+					<b>{proposal.advice.summary}</b>
+					<ol>
+						{proposal.advice.steps.map((step) => (
+							<li key={step}>{step}</li>
+						))}
+					</ol>
+					<div className="line">
+						{hasResults && (
+							<button type="button" disabled={busy} onClick={analyze}>
+								Analyze current results
+							</button>
+						)}
+						{proposal.advice.topic === "registry" ? (
+							<a
+								href="#criteria"
+								onClick={() =>
+									apply({ source: "registry", state: "", city: "", zip: "", target: "" })
+								}
+							>
+								Set up a registration search
+							</a>
+						) : (
+							<button
+								type="button"
+								disabled={busy}
+								onClick={() => {
+									const text =
+										"Find " +
+										profile.targets.split(",")[0].trim() +
+										(profile.geography ? " in " + profile.geography : "");
+									setBrief(text);
+									run(text);
+								}}
+							>
+								Plan a search for {profile.targets.split(",")[0]}
+							</button>
+						)}
+						<a href="#criteria">Edit search filters ↓</a>
+					</div>
+				</div>
+			)}
+			{proposal?.plan && (
 				<div className="proposal" aria-live="polite">
 					<b>Review the search fields below</b>
 					<p>{proposal.plan.strategy}</p>
+					<ol>
+						<li>
+							Check the filters and select <strong>Confirm &amp; search</strong>.
+						</li>
+						<li>
+							Choose <strong>Analyze matches</strong> to compare the evidence and save promising
+							prospects.
+						</li>
+					</ol>
 					{proposal.plan.questions.map((t) => (
 						<p className="question" key={t}>
 							{t}
@@ -102,7 +139,7 @@ export function Recommendations({
 				? available
 				: available.slice(0, 6);
 	return (
-		<section className="panel advice">
+		<section className="panel advice" id="matches">
 			<div className="line">
 				<h2>Prospect recommendations</h2>
 				{answer && <em>{answer.mode}</em>}

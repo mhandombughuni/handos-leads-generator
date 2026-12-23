@@ -680,7 +680,7 @@ td {
 }
 .brief {
 	display: grid;
-	grid-template-columns: 2fr 1.3fr auto;
+	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: end;
 	gap: 12px;
 	padding: 0;
@@ -734,4 +734,13 @@ td {
 	.brief {
 		grid-template-columns: minmax(0, 1fr);
 	}
+}
+
+.proposal ol {
+	margin: 0;
+	padding-left: 22px;
+	line-height: 1.6;
+}
+.proposal li + li {
+	margin-top: 6px;
 }

@@ -248,6 +248,10 @@ function App() {
 				return;
 			}
 			noteUsage(data);
+			if (data.advice) {
+				propose(data);
+				return;
+			}
 			const { target, state: region, city, zip, source } = data.plan;
 			query({ ...defaultFilter, target, state: region, city, zip, source });
 			propose(data);
@@ -864,13 +868,13 @@ function App() {
 								run={plan}
 								mode={w.assistantMode}
 								proposal={proposal}
-								goal={goal}
-								setGoal={setGoal}
-								apply={update}
-								reset={() => {
-									propose(null);
-									assess(null);
+								hasResults={results.length > 0}
+								analyze={() => {
+									analyze();
+									document.getElementById("matches")?.scrollIntoView();
 								}}
+								apply={update}
+								reset={() => propose(null)}
 							/>
 						}
 						{q.source !== "registry" && (
@@ -994,7 +998,7 @@ function App() {
 									/>
 								</label>
 								<button type="submit" className="primary" disabled={busy}>
-									<Search /> {busy ? "Searching…" : proposal ? "Confirm & search" : "Search"}
+									<Search /> {busy ? "Searching…" : proposal?.plan ? "Confirm & search" : "Search"}
 								</button>
 							</div>
 							<div className="line">

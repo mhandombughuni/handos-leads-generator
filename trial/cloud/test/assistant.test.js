@@ -81,3 +81,26 @@ it("never scores inferred states as reported geography", async () => {
 	});
 	expect(result.items[0].score).toBe(0);
 });
+it("answers questions with actionable advice and distinguishes polite searches", async () => {
+	const result = await assist({ ...request, brief: "How should I follow up?" });
+	expect(result.advice.topic).toBe("followup");
+	expect(result.advice.steps.join(" ")).toContain(profile.offer);
+	expect(result.plan).toBeUndefined();
+	const search = await assist({ ...request, brief: "Can you find hotels in Denver, CO?" });
+	expect(search.plan.target).toBe("hotels");
+	const model = await assist({
+		...request,
+		brief: "What should I say?",
+		provider: { run: async () => ({ topic: "outreach", angle: "referral" }) },
+	});
+	expect(model.advice.steps.join(" ")).toContain("right person");
+	expect(model.mode).toBe("Workers AI");
+});
+
+it("recognizes a first-person prospecting request", async () => {
+	const result = await assist({
+		...request,
+		brief: "I want to prospect for dentists in Miami, FL",
+	});
+	expect(result.plan).toMatchObject({ target: "dentists", city: "Miami", state: "FL" });
+});
