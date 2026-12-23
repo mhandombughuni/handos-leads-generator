@@ -624,3 +624,43 @@ footer {
 main[aria-busy="true"] button {
 	cursor: progress;
 }
+.sources {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.sources [aria-pressed="true"] {
+	background: #17252f;
+	color: white;
+	border-color: #17252f;
+}
+td {
+	overflow-wrap: anywhere;
+	max-width: 320px;
+}
+@media (max-width: 850px) {
+	header span {
+		display: block;
+		font-size: 13px;
+		font-weight: 600;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+	header > div {
+		display: none;
+	}
+}
+@media (max-width: 440px) {
+	header em {
+		font-size: 0;
+		padding: 4px;
+	}
+	header em::after {
+		content: "DEMO";
+		font-size: 10px;
+	}
+	header button {
+		padding: 0 8px;
+	}
+}

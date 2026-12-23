@@ -21,72 +21,8 @@ async function derive(password, salt) {
 		256,
 	);
 }
-import { studio, enrich } from "./studio";
-import zipTable from "../generated/zips.txt?raw";
-function search({ state, city, target, zip }) {
-	let point;
-	if (zip) {
-		const at = zipTable.indexOf("\n" + zip);
-		if (at < 0) {
-			return [];
-		}
-		const line = zipTable.slice(at + 6, zipTable.indexOf("\n", at + 1));
-		state = line.slice(0, 2);
-		const [town, lat, lng] = line.slice(2).split("|");
-		point = [town, state, Number(lat), Number(lng)];
-	}
-
-	let pool = point
-		? [point]
-		: cities.filter(
-				([name, code]) =>
-					(!state || state === code) && (!city || name.toLowerCase().includes(city.toLowerCase())),
-			);
-	if (city && !point) {
-		const exact = pool.filter((c) => c[0].toLowerCase() === city.toLowerCase());
-		if (exact.length) {
-			pool = exact;
-		}
-	}
-	if (!pool.length) {
-		return [];
-	}
-	const regions = [...new Set(pool.map((c) => c[1]))].sort((a, b) => a.localeCompare(b));
-	const names = [
-		"Beacon",
-		"Orchard",
-		"Summit",
-		"Blue Oak",
-		"Bridgeway",
-		"Harbor",
-		"Horizon",
-		"Sterling",
-		"Willow",
-		"Elm",
-		"Laurel",
-		"Stonebrook",
-	];
-	return Array.from({ length: Math.max(12, regions.length) }, (_, i) => {
-		const region = regions[i % regions.length];
-		const options = pool.filter((c) => c[1] === region);
-		const seed = hash(target.toLowerCase() + region + i);
-		const [town, , lat, lng] = options[Number.parseInt(seed.slice(0, 6), 16) % options.length];
-		const company = names[i % 12] + " " + target + " · " + town;
-		const id = hash(company.toLowerCase() + region + (i % 12) + (zip || "")).slice(0, 20);
-		return {
-			id,
-			company,
-			city: town,
-			lat,
-			lng,
-			zip,
-			state: region,
-			target,
-			email: "hello@" + id + ".example",
-			contact: ["Jordan", "Taylor", "Sam", "Riley", "Avery"][i % 5],
-		};
-	});
-}
+import { studio } from "./studio";
+import { discover } from "./discovery";
 let attempts = 0;
 let minute = 0;
 export async function handle(request, storage, invite) {
@@ -186,14 +122,37 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 						.regex(/^([0-9]{5})?$/)
 						.optional(),
 					target: field,
+					source: z.enum(["directory", "registry"]).default("directory"),
+					page: z.number().int().min(0).max(8).default(0),
 				})
 				.parse(body);
-			const leads = search(params);
-			const add = sql("INSERT OR IGNORE INTO prospects VALUES(?,?,?,'New','')");
-			for (const lead of leads) {
+			const key = hash(JSON.stringify(params));
+			db.exec(
+				"CREATE TABLE IF NOT EXISTS discovery(owner INTEGER PRIMARY KEY,query TEXT,at INTEGER,results TEXT)",
+			);
+			const recent = sql("SELECT * FROM discovery WHERE owner=?").get(owner);
+			if (recent?.query === key && Date.now() - recent.at < 600_000) {
+				return reply(JSON.parse(recent.results));
+			}
+			let result;
+			try {
+				result = await discover(params);
+			} catch (error) {
+				return fail(error.message, 503);
+			}
+			const add = sql(
+				"INSERT INTO prospects VALUES(?,?,?,'New','') ON CONFLICT(owner,id) DO UPDATE SET record=excluded.record",
+			);
+			for (const lead of result.leads) {
 				add.run(owner, lead.id, JSON.stringify(lead));
 			}
-			return reply(leads.map(enrich));
+			sql("INSERT OR REPLACE INTO discovery VALUES(?,?,?,?)").run(
+				owner,
+				key,
+				Date.now(),
+				JSON.stringify(result),
+			);
+			return reply(result);
 		} else if (action === "/update") {
 			const { id, draft } = z.object({ id: z.string(), draft: z.string().max(3000) }).parse(body);
 			if (
@@ -226,7 +185,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 		const saved = sql("SELECT * FROM prospects WHERE owner=? AND stage!='New' ORDER BY rowid DESC")
 			.all(owner)
 			.map((r) => ({ ...JSON.parse(r.record), stage: r.stage, draft: r.draft }))
-			.map(enrich);
+			.map((l) => ({ ...l, source: l.source || (l.manual ? "Manual" : "Demo sample") }));
 		return reply({
 			...state,
 			profile: profileData,

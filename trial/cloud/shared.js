@@ -41,8 +41,8 @@ export function templates() {
 export function merge(text, l, p) {
 	const tags = {
 		company: l.company,
-		first_name: l.contact,
-		city: l.city,
+		first_name: l.contact || l.company + " team",
+		city: l.city || "your area",
 		sender: p.company,
 		target: l.target,
 		offer: p.offer,

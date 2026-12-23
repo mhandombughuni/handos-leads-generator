@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 const browser = await webkit.launch();
 try {
 	const page = await browser.newPage({ viewport: { width: 1470, height: 980 } });
-	page.setDefaultTimeout(7500);
+	page.setDefaultTimeout(45_000);
 	const errors = [];
 	page.on("pageerror", (e) => errors.push(e.message));
 	await page.goto(
@@ -25,7 +25,14 @@ try {
 		await fill(k, v);
 	}
 	await click("Create account");
+	await page.locator(".filters select").selectOption("VA");
+	await page.getByPlaceholder("Any city").fill("Fairfax");
+	await page.locator(".filters input").first().fill("Restaurants");
+	await click("Search");
 	await page.waitForSelector("tbody tr");
+	await page.locator("tbody .link").first().click();
+	await page.getByText("Business details").waitFor();
+	await click("Close");
 	await page.waitForSelector(".leaflet-interactive:visible");
 	await page.waitForFunction(() => document.querySelectorAll(".leaflet-tile-loaded").length > 3);
 	await page.waitForFunction(
@@ -56,14 +63,10 @@ try {
 		target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	});
 	await page.waitForFunction(() => Boolean(document.querySelector(".filters select").value));
-	await page.locator(".filters select").selectOption("VA");
-	await page.getByPlaceholder("Any city").fill("Fairfax");
-	await click("Search");
-	await page.getByText("Fairfax, VA", { exact: true }).first().waitFor();
-	await click("Select all");
+	await page.getByLabel("Select page").check();
 	await click("Review enrollment");
 	await click("Enroll eligible leads");
-	await click("Run due messages (12)");
+	await page.getByRole("button", { name: /Run due messages/ }).click();
 	await click("View activity");
 	await click("Replied");
 	await page

@@ -1,27 +1,9 @@
 import { z } from "zod";
-import { scoreAudit } from "../../../lib/audit";
+
 import { experiment, steps, templates, merge, stops } from "../shared";
-export function enrich(l) {
-	const n = Number.parseInt(l.id.slice(0, 7), 16);
-	const flag = (i) => Boolean(n & (1 << i));
-	const signals = {
-		hasWebsite: n % 5 !== 0,
-		https: flag(1),
-		mobile: flag(2),
-		clearCTA: flag(3),
-		intakeForm: flag(4),
-		booking: flag(5),
-		integratedWorkflow: flag(6),
-		staleDesign: flag(7),
-	};
-	const audit = scoreAudit(signals);
-	return {
-		...l,
-		audit,
-		signals,
-		size: ["1–10", "11–50", "51–200", "201+"][n % 4],
-		role: ["Owner", "Operations director", "General manager"][n % 3],
-	};
+function suppression(row) {
+	const lead = JSON.parse(row.record);
+	return lead.email?.toLowerCase() || "lead:" + lead.id;
 }
 const name = z.string().trim().min(1).max(100);
 const text = z.string().trim().min(1).max(2400);
@@ -32,7 +14,7 @@ const query = z.object({
 	city: z.string().max(80),
 	zip: z.string().max(5),
 	exclude: z.string().max(150),
-	size: z.string().max(12),
+	source: z.enum(["directory", "registry"]).default("directory"),
 });
 const day = 86_400_000;
 const make = (title) => ({ id: crypto.randomUUID(), title, sequence: templates(), members: [] });
@@ -107,8 +89,9 @@ export function studio(db, sql, owner, profile, action, body) {
 		const lead = z
 			.object({
 				company: name,
-				contact: name,
-				email: z.string().email().max(200),
+				contact: z.string().max(100),
+				phone: z.string().max(80).optional(),
+				email: z.union([z.literal(""), z.string().email().max(200)]),
 				city: name,
 				state: z.string().length(2),
 				target: name,
@@ -147,7 +130,7 @@ export function studio(db, sql, owner, profile, action, body) {
 				continue;
 			}
 			const row = saved(id);
-			const stop = state.stoppedEmails[JSON.parse(row.record).email.toLowerCase()];
+			const stop = state.stoppedEmails[suppression(row)];
 			if (stop) {
 				stage(id, stop);
 				continue;
@@ -199,11 +182,11 @@ export function studio(db, sql, owner, profile, action, body) {
 			record(campaign, m, kind);
 		}
 		if (stops.includes(kind)) {
-			const email = JSON.parse(get(m.id).record).email.toLowerCase();
+			const email = suppression(get(m.id));
 			state.stoppedEmails[email] = kind;
 			for (const c of campaigns) {
 				for (const other of c.members) {
-					if (JSON.parse(get(other.id).record).email.toLowerCase() === email) {
+					if (suppression(get(other.id)) === email) {
 						other.stopped = kind;
 						stage(other.id, kind);
 					}

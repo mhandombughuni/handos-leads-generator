@@ -35,7 +35,14 @@ const tabs = [
 	"Company profile",
 ];
 const icons = [Search, FolderHeart, Layers3, Mail, ChartNoAxesCombined, Settings];
-const defaultFilter = { target: "", state: "", city: "", zip: "", exclude: "", size: "" };
+const defaultFilter = {
+	target: "",
+	state: "",
+	city: "",
+	zip: "",
+	exclude: "",
+	source: "directory",
+};
 const date = (n) =>
 	new Date(n).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const day = (n) => new Date(n).toISOString().slice(0, 10);
@@ -147,14 +154,14 @@ function MapView({ results, choose }) {
 			if (!l.lat) {
 				continue;
 			}
-			const key = l.city + ", " + l.state;
+			const key = l.id;
 			const point = points.get(key) || { l, count: 0 };
 			point.count++;
 			points.set(key, point);
 		}
-		for (const [key, { l, count }] of points) {
+		for (const { l, count } of points.values()) {
 			const tip = document.createElement("span");
-			tip.textContent = key + " · " + count;
+			tip.textContent = l.company;
 			L.circleMarker([l.lat, l.lng], {
 				bubblingMouseEvents: false,
 				color: "#fff",
@@ -166,11 +173,11 @@ function MapView({ results, choose }) {
 				.bindTooltip(tip)
 				.on("click", () => {
 					callback.current(l.city, l.state);
-					set(key + " selected. Search to narrow your results.");
+					set(l.city + " selected. Search to narrow your results.");
 				})
 				.addTo(group);
 		}
-		if (points.size && points.size < 40) {
+		if (points.size) {
 			map.current.fitBounds(
 				[...points.values()].map(({ l }) => [l.lat, l.lng]),
 				{ maxZoom: 11, padding: [35, 35] },
@@ -240,6 +247,7 @@ function App() {
 		[notice, tell] = state(""),
 		[active, focus] = state(""),
 		[min, minimum] = state(""),
+		[batch, showBatch] = state(null),
 		[report, scope] = state(""),
 		[from, start] = state(""),
 		[to, end] = state("");
@@ -312,27 +320,30 @@ function App() {
 			tell(msg);
 		});
 	}
-	async function search(params) {
-		const data = await api("search", params);
-		if (!data) {
-			return;
-		}
-		list(
-			data.filter(
-				(l) =>
-					(!params.size || l.size === params.size) &&
-					!params.exclude
-						.toLowerCase()
-						.split(",")
-						.some((x) => x.trim() && l.company.toLowerCase().includes(x.trim())),
-			),
-		);
-		query(params);
+	async function search(params, index = 0) {
+		const input = { ...defaultFilter, ...params };
+		query(input);
 		turn(0);
 		pick([]);
 		find("");
 		minimum("");
 		open("");
+		list([]);
+		showBatch(null);
+		const data = await api("search", { ...input, page: index });
+		if (!data) {
+			return;
+		}
+		list(
+			data.leads.filter(
+				(l) =>
+					!input.exclude
+						.toLowerCase()
+						.split(",")
+						.some((x) => x.trim() && l.company.toLowerCase().includes(x.trim())),
+			),
+		);
+		showBatch({ index, input, more: data.more, summary: data.summary });
 	}
 	async function init() {
 		const data = await api("workspace");
@@ -340,7 +351,7 @@ function App() {
 			return;
 		}
 		workspace(data);
-		await search({
+		query({
 			...defaultFilter,
 			target:
 				data.profile.targets
@@ -364,7 +375,7 @@ function App() {
 				<b>HANDOS</b>
 				<small>TECHNOLOGIES</small>
 			</div>
-			<span>Lead prospector</span>
+			<span>Prospecting Studio</span>
 			<em>DEMO WORKSPACE</em>
 			{p && (
 				<>
@@ -397,8 +408,8 @@ function App() {
 								<small>HANDOS / PROSPECTING</small>
 								<h1>Find your next customer.</h1>
 								<p>
-									Explore US markets, shortlist companies and test a campaign with fictional
-									prospects.
+									Find businesses, review public records and practice outreach in your own
+									workspace.
 								</p>
 							</div>
 							<form
@@ -471,16 +482,25 @@ function App() {
 	const rows = all
 		.filter(
 			(l) =>
-				[l.company, l.city, l.state, l.contact, l.target, l.stage]
+				[
+					l.company,
+					l.city,
+					l.state,
+					l.contact,
+					l.target,
+					l.address,
+					l.source,
+					l.phone,
+					l.email,
+					l.stage,
+				]
 					.join(" ")
 					.toLowerCase()
 					.includes(filter.toLowerCase()) &&
-				(!min || l.audit.opportunity >= Number(min)),
+				(!min || Boolean(l[min])),
 		)
 		.sort((a, b) =>
-			sort === "Opportunity"
-				? b.audit.opportunity - a.audit.opportunity
-				: a.company.localeCompare(b.company),
+			sort === "City" ? a.city.localeCompare(b.city) : a.company.localeCompare(b.company),
 		);
 	const visible = rows.slice(num * 8, num * 8 + 8);
 	const toggle = (id) =>
@@ -520,19 +540,19 @@ function App() {
 				/>
 				<select aria-label="Sort results" value={sort} onChange={(e) => order(e.target.value)}>
 					<option>Company</option>
-					<option>Opportunity</option>
+					<option>City</option>
 				</select>
 				<select
-					aria-label="Opportunity score"
+					aria-label="Contact filter"
 					value={min}
 					onChange={(e) => {
 						minimum(e.target.value);
 						turn(0);
 					}}
 				>
-					<option value="">All scores</option>
-					<option value="50">50+ opportunity</option>
-					<option value="75">75+ opportunity</option>
+					<option value="">All contacts</option>
+					<option value="phone">Has phone</option>
+					<option value="email">Has email</option>
 				</select>
 			</div>
 			<div className="line tools">
@@ -562,7 +582,22 @@ function App() {
 					disabled={!rows.length}
 					onClick={() =>
 						csv([
-							["Company", "City", "State", "Target", "Contact", "Email", "Opportunity", "Stage"],
+							[
+								"Company",
+								"City",
+								"State",
+								"Target",
+								"Contact",
+								"Email",
+								"Phone",
+								"Street",
+								"ZIP",
+								"Source",
+								"Source record",
+								"Registration",
+								"Filed",
+								"Stage",
+							],
 							...rows.map((l) => [
 								l.company,
 								l.city,
@@ -570,7 +605,13 @@ function App() {
 								l.target,
 								l.contact,
 								l.email,
-								l.audit.opportunity,
+								l.phone,
+								l.address,
+								l.zip,
+								l.source,
+								l.url,
+								l.registration,
+								l.filed,
 								l.stage || "New",
 							]),
 						])
@@ -597,8 +638,12 @@ function App() {
 									}
 								/>
 							</th>
-							{["Business", "Location", "Opportunity", "Stage", ""].map((t) => (
-								<th key={t}>{t}</th>
+							{["Business", "Location", "Contact details", "Stage", ""].map((t) => (
+								<th key={t}>
+									{t === "Contact details" && !tab && q.source === "registry"
+										? "Registration / filed"
+										: t}
+								</th>
 							))}
 						</tr>
 					</thead>
@@ -618,15 +663,17 @@ function App() {
 										{l.company} <ArrowUpRight />
 									</button>
 									<p>
-										{l.target} · {l.size} employees
+										{l.category || l.target} · {l.source}
 									</p>
 								</td>
 								<td>
-									{l.city}, {l.state} {l.zip}
+									{l.nearby ? "Near " : ""}
+									{[l.city, l.state].filter(Boolean).join(", ") || "Not listed"} {l.zip}
+									<p>{l.address}</p>
 								</td>
 								<td>
-									<em>{l.audit.opportunity}/100</em>
-									<p>{l.audit.classification}</p>
+									{l.phone || l.registration || l.email || "Not listed"}
+									<p>{l.phone ? l.email : l.filed}</p>
 								</td>
 								<td>{l.stage || "New"}</td>
 								<td>
@@ -647,7 +694,15 @@ function App() {
 					</tbody>
 				</table>
 			</div>
-			{!rows.length && <p>No matches. Try a wider search or clear the filters.</p>}
+			{!rows.length && (
+				<p>
+					{busy
+						? "Looking up businesses…"
+						: !tab && !batch
+							? "Choose a business category or registered name and search."
+							: "No matches. Try a different keyword or clear the filters."}
+				</p>
+			)}
 			<div className="line">
 				<span>
 					{rows.length ? num * 8 + 1 : 0}–{num * 8 + visible.length} of {rows.length}
@@ -717,7 +772,7 @@ function App() {
 						<h1>
 							{
 								[
-									"Find your next opportunity",
+									"Find prospective clients",
 									"Saved leads",
 									"Campaigns",
 									"Outreach sequences",
@@ -726,7 +781,7 @@ function App() {
 								][tab]
 							}
 						</h1>
-						<p>Fictional prospects and simulated activity · No email is sent</p>
+						<p>Public business data · Campaigns are simulated · No email is sent</p>
 					</div>
 					{tab === 0 ? (
 						<button type="button" onClick={() => open("filters")}>
@@ -745,16 +800,66 @@ function App() {
 				{busy && <div className="progress" />}
 				{tab === 0 && (
 					<>
-						<MapView results={results} choose={(city, state) => update({ city, state, zip: "" })} />
+						{q.source !== "registry" && (
+							<MapView
+								results={results}
+								choose={(city, state) => update({ city, state, zip: "" })}
+							/>
+						)}
 						<form
 							onSubmit={(e) => {
 								e.preventDefault();
 								job(() => search(q));
 							}}
 						>
+							<div className="sources">
+								<button
+									type="button"
+									disabled={busy}
+									aria-pressed={q.source !== "registry"}
+									onClick={() => {
+										query({ ...q, source: "directory" });
+										showBatch(null);
+										list([]);
+										pick([]);
+									}}
+								>
+									Business directory
+								</button>
+								<button
+									type="button"
+									disabled={busy}
+									aria-pressed={q.source === "registry"}
+									onClick={() => {
+										query({
+											...q,
+											source: "registry",
+											state: ["NY", "CO"].includes(q.state) ? q.state : "CO",
+											city: "",
+											zip: "",
+										});
+										showBatch(null);
+										list([]);
+										pick([]);
+									}}
+								>
+									State registrations
+								</button>
+							</div>
+							<p>
+								{q.source === "registry"
+									? "Search legal names in Colorado or New York. City and ZIP refer to filing addresses. More states coming soon."
+									: q.zip || q.city
+										? "Find nearby businesses around the city or ZIP center. Try restaurants or dentists. Use quotation marks to match a business name."
+										: q.state
+											? "Search a featured city in this state, or enter a city or ZIP to narrow your search."
+											: "Nationwide preview · One featured city per state and DC, six markets at a time. Enter a city or ZIP for local results."}
+							</p>
 							<div className="filters">
 								<label>
-									Target customer
+									{q.source === "registry"
+										? "Registered name contains"
+										: "Business category or name"}
 									<input
 										required
 										minLength={2}
@@ -775,8 +880,17 @@ function App() {
 										value={q.state}
 										onChange={(e) => update({ state: e.target.value, zip: "", city: "" })}
 									>
-										<option value="">Nationwide</option>
-										{chooseState}
+										{q.source === "registry" ? (
+											<>
+												<option value="CO">Colorado</option>
+												<option value="NY">New York</option>
+											</>
+										) : (
+											<>
+												<option value="">Nationwide</option>
+												{chooseState}
+											</>
+										)}
 									</select>
 								</label>
 								<label>
@@ -795,25 +909,22 @@ function App() {
 										maxLength={5}
 										value={q.zip}
 										placeholder="Optional"
-										onChange={(e) => update({ zip: e.target.value, city: "", state: "" })}
+										onChange={(e) =>
+											update({
+												zip: e.target.value,
+												city: "",
+												state: q.source === "registry" ? q.state : "",
+											})
+										}
 									/>
 								</label>
 								<button type="submit" className="primary" disabled={busy}>
-									<Search /> Search
+									<Search /> {busy ? "Searching…" : "Search"}
 								</button>
 							</div>
 							<div className="line">
 								<details>
 									<summary>More filters</summary>
-									<label>
-										Company size
-										<select value={q.size} onChange={(e) => update({ size: e.target.value })}>
-											<option value="">All sizes</option>
-											{["1–10", "11–50", "51–200", "201+"].map((x) => (
-												<option key={x}>{x}</option>
-											))}
-										</select>
-									</label>
 									<label>
 										Exclude names
 										<input
@@ -831,15 +942,42 @@ function App() {
 								</button>
 							</div>
 						</form>
+						{batch && (
+							<div className="line">
+								<p>{batch.summary}</p>
+								{batch.index > 0 && (
+									<button
+										type="button"
+										onClick={() => job(() => search(batch.input, batch.index - 1))}
+									>
+										Previous markets
+									</button>
+								)}
+								{batch.more && (
+									<button
+										type="button"
+										onClick={() => job(() => search(batch.input, batch.index + 1))}
+									>
+										Next markets
+									</button>
+								)}
+							</div>
+						)}
 						<Stats
 							items={[
-								["Matching leads", results.length, Users],
-								["States & DC", new Set(results.map((l) => l.state)).size, MapPin],
+								["Matching businesses", results.length, Users],
 								[
-									"High opportunity",
-									results.filter((l) => l.audit.opportunity >= 75).length,
-									ChartNoAxesCombined,
+									"States represented",
+									new Set(results.map((l) => l.state).filter(Boolean)).size,
+									MapPin,
 								],
+								q.source === "registry"
+									? [
+											"Registration IDs",
+											results.filter((l) => l.registration).length,
+											ChartNoAxesCombined,
+										]
+									: ["With phone", results.filter((l) => l.phone).length, ChartNoAxesCombined],
 								["Saved leads", saved.length, FolderHeart],
 							]}
 						/>
@@ -1084,6 +1222,7 @@ function App() {
 							change("profile", data, "Company updated", () => {
 								query({ ...defaultFilter, target: data.targets.split(",")[0].trim() });
 								list([]);
+								showBatch(null);
 							});
 						}}
 					>
@@ -1094,7 +1233,9 @@ function App() {
 					</form>
 				)}
 				<footer>
-					Handos Lead Engine · US city data from <a href="https://www.geonames.org/">GeoNames</a> ·{" "}
+					Prospecting Studio · Business listings ©{" "}
+					<a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors (ODbL)</a> ·
+					US city data from <a href="https://www.geonames.org/">GeoNames</a> ·{" "}
 					<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
 				</footer>
 			</main>
@@ -1122,7 +1263,8 @@ function App() {
 								<div className="item" key={i}>
 									<button type="button" className="link" onClick={() => job(() => search(f))}>
 										{f.target} ·{" "}
-										{f.zip || [f.city, f.state].filter(Boolean).join(", ") || "Nationwide"} {f.size}
+										{f.zip || [f.city, f.state].filter(Boolean).join(", ") || "Nationwide"}{" "}
+										{f.source === "registry" ? " · Registrations" : " · Directory"}
 									</button>
 									<button
 										type="button"
@@ -1138,14 +1280,19 @@ function App() {
 						<form onSubmit={(e) => change("manual", form(e), "Lead added")}>
 							{Object.entries({
 								company: "Business",
-								contact: "Contact name",
-								email: "Email",
+								contact: "Contact name (optional)",
+								email: "Email (optional)",
+								phone: "Phone (optional)",
 								target: "Industry",
 								city: "City",
 							}).map(([k, v]) => (
 								<label key={k}>
 									{v}
-									<input name={k} type={k === "email" ? "email" : "text"} required />
+									<input
+										name={k}
+										type={k === "email" ? "email" : "text"}
+										required={k !== "email" && k !== "contact" && k !== "phone"}
+									/>
 								</label>
 							))}
 							<label>
@@ -1208,34 +1355,44 @@ function App() {
 	);
 }
 function Details({ l, p, c, m, events, change, bulk, selectCampaign, busy }) {
-	const a = l.audit;
 	const first = c.sequence[0][m?.variant || "A"];
 	const history = events.filter((e) => e.id === l.id);
 	return (
 		<>
 			<p>
-				{l.city}, {l.state} · {l.target} · {l.size} employees
+				{l.category || l.target} · {l.source}
 			</p>
-			<div className="item">
-				<b>
-					{l.contact} · {l.role}
-				</b>
-				{l.email}
-			</div>
-			<h3>Digital opportunity audit · simulated</h3>
-			<div className="stats">
-				{["opportunity", "presence", "conversion", "workflow"].map((k) => (
-					<section key={k}>
-						{k}
-						<strong>{a[k]}/100</strong>
-					</section>
-				))}
-			</div>
-			<ul>
-				{a.findings.map((x) => (
-					<li key={x}>{x}</li>
-				))}
-			</ul>
+			<h3>Business details</h3>
+			{[
+				[
+					l.registration ? "Filing location" : "Location",
+					[l.address, [l.city, l.state].filter(Boolean).join(", "), l.zip]
+						.filter(Boolean)
+						.join(" "),
+				],
+				["Contact", l.contact],
+				["Phone", l.phone],
+				["Email", l.email],
+				["Hours", l.hours],
+				["Registration ID", l.registration],
+				["Filed", l.filed],
+			]
+
+				.map(
+					([k, v]) =>
+						(v || ["Phone", "Email"].includes(k)) && (
+							<div key={k} className="item">
+								<b>{k}</b>
+								{v || "Not listed"}
+							</div>
+						),
+				)}
+			{l.nearby && <p>City estimated from the search center.</p>}
+			{l.url && (
+				<a className="link" href={l.url} target="_blank" rel="noreferrer">
+					View record on {l.source} ↗
+				</a>
+			)}
 			<div className="line">
 				<h3>Campaign</h3>
 				{selectCampaign}

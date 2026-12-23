@@ -26,19 +26,14 @@ async function call(path, body = {}, status = 200) {
 	await call("workspace", {}, 401);
 	await call("signup", { ...info, code: "" }, 400);
 	await call("signup", info);
-	const search = { state: "", city: "", target: "Hotels" };
-	const leads = await call("search", search);
-	assert.equal(new Set(leads.map((l) => l.state)).size, 51);
-	assert.equal(
-		(await call("search", { ...search, state: "HI", city: "Honolulu" }))[0].city,
-		"Honolulu",
-	);
-	assert.equal((await call("search", { ...search, city: "xxxxxxxx" })).length, 0);
+	const search = { state: "CO", source: "registry", city: "Denver", target: "Construction" };
+	const { leads } = await call("search", search);
+	assert.ok(leads.length >= 2 && leads.every((l) => l.registration && l.source === "Colorado SOS"));
+	const { leads: ny } = await call("search", { ...search, state: "NY", city: "" });
+	assert.ok(ny.length && ny[0].source === "New York DOS");
+	await call("search", { ...search, state: "TX" }, 503);
 	const saved = { id: leads[0].id, draft: "demo" };
 	await call("update", saved);
-	const zip = await call("search", { ...search, zip: "22030" });
-	assert.equal(zip[0].city, "Fairfax");
-	assert.ok(zip[0].audit.opportunity >= 0);
 	const ids = leads.slice(0, 2).map((l) => l.id);
 	const { campaigns } = await call("workspace");
 	const campaign = campaigns[0].id;
@@ -48,7 +43,7 @@ async function call(path, body = {}, status = 200) {
 	await call("bulk", { campaign, ids });
 	assert.equal((await call("bulk", { campaign, ids })).campaigns[0].members.length, 2);
 	const first = await call("run", { campaign });
-	assert.equal(first.events[0].subject, "Hello " + leads[1].contact);
+	assert.equal(first.events[0].subject, "Hello " + leads[1].company + " team");
 	assert.equal(first.events[1].body, "demo");
 	assert.equal((await call("run", { campaign })).events.length, 2);
 	for (const kind of ["Opened", "Opened", "Replied", "Booked"]) {
@@ -66,7 +61,5 @@ async function call(path, body = {}, status = 200) {
 	await call("update", saved, 400);
 	await call("login", info);
 	assert.equal((await call("workspace")).saved.find((l) => l.id === ids[0]).stage, "Booked");
-	process.stdout.write(
-		"Account isolation, session, nationwide and city searches, saved pipeline passed",
-	);
+	process.stdout.write("Account isolation, session, NY and CO filings, saved pipeline passed");
 }
