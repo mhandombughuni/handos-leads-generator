@@ -1,16 +1,20 @@
 import { DurableObject } from "cloudflare:workers";
 import { handle } from "./api.js";
-import html from "../../index.html?raw";
-import css from "../../style.css?raw";
-import js from "../../client.js?raw";
+import html from "../ui/index.html?raw";
+import css from "../ui/style.css?raw";
+import js from "../generated/client.js?raw";
+import logo from "../../../public/handos-logo.svg?raw";
+import leaflet from "../../../node_modules/leaflet/dist/leaflet.css?raw";
 const assets = new Map([
+	["/logo.svg", [logo, "image/svg+xml"]],
+	["/leaflet.css", [leaflet, "text/css"]],
 	["/", [html, "text/html"]],
 	["/style.css", [css, "text/css"]],
 	["/client.js", [js, "text/javascript"]],
 ]);
 export class Trial extends DurableObject<{ INVITE: string }> {
 	async fetch(request: Request) {
-		return handle(request, this.ctx.storage.sql, this.env.INVITE);
+		return handle(request, this.ctx.storage, this.env.INVITE);
 	}
 }
 export default {
@@ -22,7 +26,7 @@ export default {
 					"Content-Type": asset[1] + "; charset=utf-8",
 					"Cache-Control": "no-store",
 					"Content-Security-Policy":
-						"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+						"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 					"X-Content-Type-Options": "nosniff",
 				},
 			});

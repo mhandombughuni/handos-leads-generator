@@ -21,11 +21,33 @@ async function derive(password, salt) {
 		256,
 	);
 }
-function search({ state, city, target }) {
-	const pool = cities.filter(
-		([name, code]) =>
-			(!state || state === code) && (!city || name.toLowerCase().includes(city.toLowerCase())),
-	);
+import { studio, enrich } from "./studio";
+import zipTable from "../generated/zips.txt?raw";
+function search({ state, city, target, zip }) {
+	let point;
+	if (zip) {
+		const at = zipTable.indexOf("\n" + zip);
+		if (at < 0) {
+			return [];
+		}
+		const line = zipTable.slice(at + 6, zipTable.indexOf("\n", at + 1));
+		state = line.slice(0, 2);
+		const [town, lat, lng] = line.slice(2).split("|");
+		point = [town, state, Number(lat), Number(lng)];
+	}
+
+	let pool = point
+		? [point]
+		: cities.filter(
+				([name, code]) =>
+					(!state || state === code) && (!city || name.toLowerCase().includes(city.toLowerCase())),
+			);
+	if (city && !point) {
+		const exact = pool.filter((c) => c[0].toLowerCase() === city.toLowerCase());
+		if (exact.length) {
+			pool = exact;
+		}
+	}
 	if (!pool.length) {
 		return [];
 	}
@@ -48,13 +70,16 @@ function search({ state, city, target }) {
 		const region = regions[i % regions.length];
 		const options = pool.filter((c) => c[1] === region);
 		const seed = hash(target.toLowerCase() + region + i);
-		const [town] = options[Number.parseInt(seed.slice(0, 6), 16) % options.length];
+		const [town, , lat, lng] = options[Number.parseInt(seed.slice(0, 6), 16) % options.length];
 		const company = names[i % 12] + " " + target + " · " + town;
-		const id = hash(company.toLowerCase() + region + (i % 12)).slice(0, 20);
+		const id = hash(company.toLowerCase() + region + (i % 12) + (zip || "")).slice(0, 20);
 		return {
 			id,
 			company,
 			city: town,
+			lat,
+			lng,
+			zip,
 			state: region,
 			target,
 			email: "hello@" + id + ".example",
@@ -64,7 +89,8 @@ function search({ state, city, target }) {
 }
 let attempts = 0;
 let minute = 0;
-export async function handle(request, db, invite) {
+export async function handle(request, storage, invite) {
+	const db = storage.sql;
 	const headers = new Headers({ "Cache-Control": "no-store" });
 	const reply = (value, status = 200) => Response.json(value, { headers, status });
 	const fail = (error, status = 400) => reply({ error }, status);
@@ -84,7 +110,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 		let raw = "";
 		for await (const chunk of request.body.pipeThrough(new TextDecoderStream())) {
 			raw += chunk;
-			if (raw.length > 8192) {
+			if (raw.length > 30_000) {
 				return fail("Too large");
 			}
 		}
@@ -152,40 +178,58 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			sql("UPDATE users SET profile=? WHERE id=?").run(JSON.stringify(profile.parse(body)), owner);
 		} else if (action === "/search") {
 			const params = z
-				.object({ state: z.enum(["", ...states]), city: z.string().trim().max(80), target: field })
+				.object({
+					state: z.enum(["", ...states]),
+					city: z.string().trim().max(80),
+					zip: z
+						.string()
+						.regex(/^([0-9]{5})?$/)
+						.optional(),
+					target: field,
+				})
 				.parse(body);
 			const leads = search(params);
 			const add = sql("INSERT OR IGNORE INTO prospects VALUES(?,?,?,'New','')");
 			for (const lead of leads) {
 				add.run(owner, lead.id, JSON.stringify(lead));
 			}
-			return reply(leads);
+			return reply(leads.map(enrich));
 		} else if (action === "/update") {
-			const { id, stage, draft } = z
-				.object({
-					id: z.string(),
-					stage: z.enum(["New", "Saved", "Contacted", "Replied", "Booked"]),
-					draft: z.string().max(3000),
-				})
-				.parse(body);
+			const { id, draft } = z.object({ id: z.string(), draft: z.string().max(3000) }).parse(body);
 			if (
-				!sql("UPDATE prospects SET stage=?,draft=? WHERE owner=? AND id=?").run(
-					stage,
-					draft,
-					owner,
-					id,
-				).changes
+				!sql(
+					"UPDATE prospects SET draft=?,stage=CASE WHEN stage='New' THEN 'Saved' ELSE stage END WHERE owner=? AND id=?",
+				).run(draft, owner, id).changes
 			) {
 				return fail("Unknown prospect.");
 			}
-		} else if (action !== "/workspace") {
+		} else if (
+			![
+				"/workspace",
+				"/create",
+				"/filter",
+				"/forget",
+				"/manual",
+				"/bulk",
+				"/sequence",
+				"/run",
+				"/event",
+			].includes(action)
+		) {
 			return fail("Unknown action");
+		}
+		const profileData = JSON.parse(sql("SELECT profile FROM users WHERE id=?").get(owner).profile);
+		const state = storage.transactionSync(() => studio(db, sql, owner, profileData, action, body));
+		if (state.error) {
+			return fail(state.error);
 		}
 		const saved = sql("SELECT * FROM prospects WHERE owner=? AND stage!='New' ORDER BY rowid DESC")
 			.all(owner)
-			.map((r) => ({ ...JSON.parse(r.record), stage: r.stage, draft: r.draft }));
+			.map((r) => ({ ...JSON.parse(r.record), stage: r.stage, draft: r.draft }))
+			.map(enrich);
 		return reply({
-			profile: JSON.parse(sql("SELECT profile FROM users WHERE id=?").get(owner).profile),
+			...state,
+			profile: profileData,
 			saved,
 			states,
 		});

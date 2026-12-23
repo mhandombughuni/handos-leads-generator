@@ -34,15 +34,38 @@ async function call(path, body = {}, status = 200) {
 		"Honolulu",
 	);
 	assert.equal((await call("search", { ...search, city: "xxxxxxxx" })).length, 0);
-	const saved = { id: leads[0].id, stage: "Booked", draft: "demo" };
+	const saved = { id: leads[0].id, draft: "demo" };
 	await call("update", saved);
+	const zip = await call("search", { ...search, zip: "22030" });
+	assert.equal(zip[0].city, "Fairfax");
+	assert.ok(zip[0].audit.opportunity >= 0);
+	const ids = leads.slice(0, 2).map((l) => l.id);
+	const { campaigns } = await call("workspace");
+	const campaign = campaigns[0].id;
+	const sequence = campaigns[0].sequence;
+	sequence[0].B.subject = "Hello {{first_name}}";
+	await call("sequence", { campaign, sequence });
+	await call("bulk", { campaign, ids });
+	assert.equal((await call("bulk", { campaign, ids })).campaigns[0].members.length, 2);
+	const first = await call("run", { campaign });
+	assert.equal(first.events[0].subject, "Hello " + leads[1].contact);
+	assert.equal(first.events[1].body, "demo");
+	assert.equal((await call("run", { campaign })).events.length, 2);
+	for (const kind of ["Opened", "Opened", "Replied", "Booked"]) {
+		await call("event", { campaign, id: ids[0], kind });
+	}
+	for (const offset of [3, 7]) {
+		assert.equal((await call("run", { campaign, advance: true })).offset, offset);
+		await call("run", { campaign });
+	}
+	assert.equal((await call("workspace")).events.length, 7);
 	await call("logout");
 	await call("workspace", {}, 401);
 	await call("signup", { ...info, email: "b" + stamp + "@example.org" });
 	assert.equal((await call("workspace")).saved.length, 0);
 	await call("update", saved, 400);
 	await call("login", info);
-	assert.equal((await call("workspace")).saved[0].stage, "Booked");
+	assert.equal((await call("workspace")).saved.find((l) => l.id === ids[0]).stage, "Booked");
 	process.stdout.write(
 		"Account isolation, session, nationwide and city searches, saved pipeline passed",
 	);

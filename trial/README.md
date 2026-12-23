@@ -23,3 +23,9 @@ cat data/trial/invite
 Wait for the new link in the log. Share the invitation privately. Anyone with the code can register. To rotate it, stop the service and run `openssl rand -hex 10 > data/trial/invite` before restarting. Existing accounts remain in data/trial/trial.sqlite. Sessions last 24 hours. The temporary hostname changes on restart.
 
 Stop sharing with `launchctl remove co.handos.trial`. The launcher requests four hours of idle sleep prevention. Keep the Mac online with the lid open. The session ends after one hour.
+
+### Interactive Cloudflare workspace
+
+The Cloudflare frontend is in `cloud/ui`. Install the root dependencies first for React, Lucide and Leaflet. In `cloud`, the npm lifecycle scripts bundle the browser client and US ZIP lookup before development, tests and deployment. Run `node prepare.mjs` after browser source changes while the local server is running. Use `npm exec playwright install webkit` and `node browser-test.mjs` for the local WebKit workflow. Setting TRIAL_CODE on that browser test explicitly targets the hosted trial and creates a synthetic account.
+
+Search uses fictional businesses and simulated digital audits. ZIP data comes from zipcodes (see cloud/ZIP-LICENSE.txt). Map tiles are provided by OpenStreetMap contributors. Saved searches, campaign settings, A/B enrollment and events are scoped to the signed-in account. The simulated clock advances across the entire account. The original local Node preview does not include these Cloudflare workspace features.
