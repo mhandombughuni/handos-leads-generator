@@ -59,7 +59,13 @@ try {
 	await click("Create account");
 	const prompt = page.getByLabel("How can I help today?");
 	await prompt.waitFor();
+	await page.locator(".leaflet-container").waitFor();
 	await capture("assistant", ".advisor");
+	assert.equal(await page.locator(".leaflet-container").count(), 1);
+	await click("View map");
+	assert.ok(
+		await page.locator(".canvas").evaluate((el) => el.getBoundingClientRect().top < innerHeight),
+	);
 	assert.equal(await page.locator(".brief input").count(), 1);
 	await prompt.fill("Where can I see analytics?");
 	await click("Ask assistant");
@@ -70,8 +76,10 @@ try {
 	await click("Ask assistant");
 	await page.getByText(/rank up to 3 matches/).waitFor();
 	await click("Use these criteria");
+	await page.locator(".leaflet-container").waitFor();
 	await click("Confirm & search");
 	await page.waitForSelector(".matches article");
+	await page.waitForSelector(".pilot-split .leaflet-interactive");
 	assert.equal(await page.locator(".matches article").count(), 3);
 	await prompt.fill("How should I qualify leads?");
 	await click("Ask assistant");
@@ -83,6 +91,7 @@ try {
 	await page.getByText("Review the search fields below").waitFor();
 	assert.ok((await page.locator("tbody tr").count()) > 0);
 	await click("Use these criteria");
+	await page.locator(".leaflet-container").waitFor();
 	assert.equal(await page.locator("tbody tr").count(), 0);
 	assert.equal(await page.locator(".filters select").inputValue(), "CO");
 	await page.locator(".filters select").selectOption("VA");

@@ -123,7 +123,8 @@ function MapView({ results, choose, inspect }) {
 			zoomAnimation: false,
 			fadeAnimation: false,
 			markerZoomAnimation: false,
-			minZoom: 3,
+			minZoom: 2,
+			zoomSnap: 0.25,
 			maxZoom: 16,
 		}).setView([38, -97], 4));
 		L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -195,7 +196,13 @@ function MapView({ results, choose, inspect }) {
 				{ animate: false, maxZoom: 11, padding: [35, 35] },
 			);
 		} else {
-			map.current.setView([38, -97], map.current.getSize().x > 700 ? 4 : 3, { animate: false });
+			map.current.fitBounds(
+				[
+					[24.5, -125],
+					[49.5, -66.5],
+				],
+				{ animate: false, padding: [8, 8] },
+			);
 		}
 	}, [pointsKey]);
 	return (
@@ -248,7 +255,8 @@ function Dialog({ drawer, title, close, children }) {
 }
 const counts = (ev, kind) => ev.filter((e) => e.kind === kind).length;
 function App() {
-	const [layout, display] = state("list");
+	const [layout, display] = state("split");
+	const [savedView, showSaved] = state("list");
 	const [proposal, propose] = state(null),
 		[answer, assess] = state(null),
 		[goal, setGoal] = state(""),
@@ -275,7 +283,7 @@ function App() {
 		if (plan) {
 			propose({ ...proposal, plan: { ...plan, target }, applied: true });
 		}
-		display("list");
+
 		assess(null);
 		list([]);
 		pick([]);
@@ -607,14 +615,46 @@ function App() {
 				}
 			},
 		);
-	const view = !tab && q.source === "registry" ? "list" : layout;
+	const view = tab ? savedView : q.source === "registry" ? "list" : layout;
+	const initialMap = tab === 0 && q.source === "directory" && !batch && view !== "list";
+	function revealMap() {
+		if (q.source === "registry") {
+			applyCriteria({
+				source: "directory",
+				state: "",
+				city: "",
+				zip: "",
+				target: p.targets.split(",")[0],
+			});
+		}
+		display("split");
+		requestAnimationFrame(() =>
+			document.querySelector(".canvas")?.scrollIntoView({ block: "center" }),
+		);
+	}
+
 	const table = (
 		<section className="panel pilot-board">
 			<div className="pilot-results-heading">
 				<h2>
 					{tab ? "Saved leads" : "Discovery board"} · {rows.length}
 				</h2>
-				<WorkspaceViews view={view} onChange={display} registry={!tab && q.source === "registry"} />
+				<WorkspaceViews
+					view={view}
+					onChange={
+						tab
+							? showSaved
+							: (next) => {
+									display(next);
+									if (!batch && next !== "list") {
+										requestAnimationFrame(() =>
+											document.querySelector(".canvas")?.scrollIntoView({ block: "center" }),
+										);
+									}
+								}
+					}
+					registry={!tab && q.source === "registry"}
+				/>
 			</div>
 			<div className="line">
 				<input
@@ -718,9 +758,13 @@ function App() {
 				</button>
 			</div>
 			<div
-				className={view === "split" ? "pilot-discovery-grid pilot-split" : "pilot-discovery-grid"}
+				className={
+					view === "split" && !initialMap
+						? "pilot-discovery-grid pilot-split"
+						: "pilot-discovery-grid"
+				}
 			>
-				{view !== "list" && (
+				{view !== "list" && !initialMap && (
 					<div className="boardMap">
 						{!!rows.length && (
 							<p>
@@ -734,6 +778,7 @@ function App() {
 							choose={(city, state) => {
 								if (tab) {
 									go(0);
+									display("split");
 								}
 								update({ source: "directory", city, state, zip: "" });
 								requestAnimationFrame(() => document.getElementById("criteria")?.scrollIntoView());
@@ -924,9 +969,17 @@ function App() {
 						</p>
 					</div>
 					{tab === 0 ? (
-						<button type="button" onClick={() => open("filters")}>
-							<Bookmark /> Saved searches ({w.queries.length})
-						</button>
+						<div className="line">
+							{q.source === "directory" && (
+								<button type="button" onClick={revealMap}>
+									<MapPin />
+									View map
+								</button>
+							)}
+							<button type="button" onClick={() => open("filters")}>
+								<Bookmark /> Saved searches ({w.queries.length})
+							</button>
+						</div>
 					) : tab === 1 ? (
 						<button type="button" className="primary" onClick={() => open("manual")}>
 							<Plus /> Add lead
@@ -958,7 +1011,7 @@ function App() {
 								navigate={(i) => {
 									go(i);
 									if (i === 0) {
-										document.getElementById("criteria")?.scrollIntoView();
+										revealMap();
 									}
 								}}
 								leads={[
@@ -987,6 +1040,13 @@ function App() {
 								reset={() => propose(null)}
 							/>
 						}
+						{initialMap && (
+							<MapView
+								results={[]}
+								inspect={detail}
+								choose={(city, state) => update({ city, state, zip: "" })}
+							/>
+						)}
 						<form
 							onSubmit={(e) => {
 								e.preventDefault();
@@ -999,7 +1059,6 @@ function App() {
 									disabled={busy}
 									aria-pressed={q.source !== "registry"}
 									onClick={() => {
-										display("list");
 										propose(null);
 										query({ ...q, source: "directory" });
 										showBatch(null);
@@ -1015,7 +1074,6 @@ function App() {
 									disabled={busy}
 									aria-pressed={q.source === "registry"}
 									onClick={() => {
-										display("list");
 										propose(null);
 										query({
 											...q,
@@ -1171,6 +1229,7 @@ function App() {
 						/>
 					</>
 				)}
+				{tab < 2 && table}
 				{tab === 0 && results.length > 0 && (
 					<Recommendations
 						answer={answer}
@@ -1193,7 +1252,7 @@ function App() {
 						}}
 					/>
 				)}
-				{tab < 2 && table}
+
 				{tab === 2 && (
 					<>
 						<Stats
