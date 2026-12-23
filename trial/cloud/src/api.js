@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			let owner;
 			if (action === "/signup") {
 				if (!invite || body.code !== invite) {
-					return fail("Check the invitation code.");
+					return fail("Unable to create account. Check your invitation or sign in.");
 				}
 				const info = profile.parse(body),
 					salt = random(),
@@ -222,6 +222,9 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 					page: z.number().int().min(0).max(8).default(0),
 				})
 				.parse(body);
+			if (/@|(?:\d[\s().+-]*){7}/.test(params.target + " " + params.city)) {
+				return fail("Use a business category or name and location, without contact details.");
+			}
 			const key = hash(JSON.stringify(params));
 			db.exec(
 				"CREATE TABLE IF NOT EXISTS discovery(owner INTEGER PRIMARY KEY,query TEXT,at INTEGER,results TEXT)",
@@ -241,7 +244,12 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 				if (error?.name === "Limit") {
 					throw error;
 				}
-				return fail(error.message, 503);
+				return fail(
+					error?.name === "SourceError"
+						? error.message
+						: "Source unavailable. Check your search and try again.",
+					503,
+				);
 			}
 			const add = sql(
 				"INSERT INTO prospects VALUES(?,?,?,'New','') ON CONFLICT(owner,id) DO UPDATE SET record=excluded.record",
@@ -297,6 +305,9 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 		return reply({
 			...state,
 			profile: currentProfile,
+			sources: env.SOURCES,
+			assistantMode:
+				env.AI_ENABLED === "true" ? "Workers AI · review required" : "Simulated · rules only",
 			usage: usage.report(),
 			dismissed: sql("SELECT id FROM dismissed WHERE owner=?")
 				.all(owner)

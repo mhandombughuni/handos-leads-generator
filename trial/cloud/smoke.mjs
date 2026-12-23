@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import assert from "node:assert/strict";
-const origin = process.argv[2] || "http://localhost:8791";
-const code = process.env.TRIAL_CODE || "local-test-only-123456";
+const origin = "http://localhost:8792";
+const code = process.env.TRIAL_CODE || parseEnv(readFileSync(".dev.vars", "utf8")).INVITE;
 const stamp = crypto.randomUUID();
 let cookie = "";
 async function call(path, body = {}, status = 200) {
@@ -28,9 +30,11 @@ async function call(path, body = {}, status = 200) {
 	await call("signup", info);
 	const search = { state: "CO", source: "registry", city: "Denver", target: "Construction" };
 	const { leads } = await call("search", search);
-	assert.ok(leads.length >= 2 && leads.every((l) => l.registration && l.source === "Colorado SOS"));
+	assert.ok(
+		leads.length >= 2 && leads.every((l) => l.registration && l.source === "Local fixture"),
+	);
 	const { leads: ny } = await call("search", { ...search, state: "NY", city: "" });
-	assert.ok(ny.length && ny[0].source === "New York DOS");
+	assert.ok(ny.length && ny[0].source === "Local fixture");
 	await call("search", { ...search, state: "TX" }, 503);
 	const saved = { id: leads[0].id, draft: "demo" };
 	await call("update", saved);

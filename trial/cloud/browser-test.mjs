@@ -1,22 +1,33 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { webkit } from "playwright";
 import assert from "node:assert/strict";
 const browser = await webkit.launch();
 try {
 	const page = await browser.newPage({ viewport: { width: 1470, height: 980 } });
-	page.setDefaultTimeout(45_000);
+	page.setDefaultTimeout(8000);
 	const errors = [];
 	page.on("pageerror", (e) => errors.push(e.message));
-	await page.goto(
-		process.env.TRIAL_CODE
-			? "https://handos-prospect-trial.handostech.workers.dev/"
-			: "http://localhost:8791/",
-	);
+	await page.route("**/*", (route) => {
+		const url = new URL(route.request().url());
+		if (url.hostname === "localhost") {
+			return route.continue();
+		}
+		if (url.hostname === "tile.openstreetmap.org") {
+			return route.fulfill({
+				contentType: "image/svg+xml",
+				body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#edf1f5"/></svg>',
+			});
+		}
+		return route.abort();
+	});
+	await page.goto("http://localhost:8792/");
 	const click = (name) => page.getByRole("button", { name, exact: true }).first().click();
 	const fill = (name, value) => page.locator('[name="' + name + '"]').fill(value);
 	for (const [k, v] of Object.entries({
 		email: crypto.randomUUID() + "@example.org",
 		password: crypto.randomUUID(),
-		code: process.env.TRIAL_CODE || "local-test-only-123456",
+		code: process.env.TRIAL_CODE || parseEnv(readFileSync(".dev.vars", "utf8")).INVITE,
 		company: "Acme Co",
 		industry: "Construction",
 		targets: "Corporate, Hotels",
@@ -25,11 +36,43 @@ try {
 		await fill(k, v);
 	}
 	await click("Create account");
+	await page.getByPlaceholder("Find hotels in Denver, CO").fill("Find hotels in Denver, CO");
+	await click("Propose criteria");
+	await page.getByText("Review the search fields below").waitFor();
+	assert.equal(await page.locator("tbody tr").count(), 0);
+	assert.equal(await page.locator(".filters select").inputValue(), "CO");
 	await page.locator(".filters select").selectOption("VA");
 	await page.getByPlaceholder("Any city").fill("Fairfax");
 	await page.locator(".filters input").first().fill("Restaurants");
-	await click("Search");
+	await click("Confirm & search");
 	await page.waitForSelector("tbody tr");
+	await click("Analyze matches");
+	await page.waitForSelector(".matches article");
+	for (const width of [390, 1470]) {
+		await page.setViewportSize({ width, height: 980 });
+		await page.locator(".advice").evaluate((el) => el.scrollIntoView({ block: "start" }));
+		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+		await page.screenshot({ path: "/tmp/advice-" + width + ".png" });
+	}
+	await click("Show all matches");
+	assert.equal(await page.locator(".matches article").count(), 8);
+	await click("Show top six");
+	await click("Compare");
+	await click("Compare");
+	assert.equal(await page.locator(".matches article").count(), 2);
+	await click("Clear comparison");
+	await click("Dismiss");
+	await page.getByText("Dismissed", { exact: true }).first().waitFor();
+	await click("Show dismissed");
+	await click("Restore");
+	await page.getByText("Restored", { exact: true }).first().waitFor();
+	await click("Show recommendations");
+	await click("Review draft");
+	assert.ok(
+		(await page.locator("dialog textarea").inputValue()).includes("Commercial renovations"),
+	);
+	await click("Save draft & lead");
+	await page.locator("dialog").waitFor({ state: "detached" });
 	await page.locator("tbody .link").first().click();
 	await page.getByText("Business details").waitFor();
 	await click("Close");
@@ -46,6 +89,7 @@ try {
 	);
 	for (const width of [1470, 390]) {
 		await page.setViewportSize({ width, height: 980 });
+		await page.locator(".advisor").scrollIntoViewIfNeeded();
 		await page.screenshot({ path: "/tmp/handos-" + width + ".png" });
 		const sizes = await page
 			.locator(".filters input,.filters select,.filters button")

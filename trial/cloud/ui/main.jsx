@@ -1,3 +1,4 @@
+import { Planner, Recommendations, Controls } from "./assistant";
 import { createRoot } from "react-dom/client";
 import { useState as state, useEffect as effect, useRef } from "react";
 import {
@@ -231,6 +232,41 @@ function Dialog({ title, close, children }) {
 }
 const counts = (ev, kind) => ev.filter((e) => e.kind === kind).length;
 function App() {
+	const [proposal, propose] = state(null),
+		[answer, assess] = state(null),
+		[goal, setGoal] = state(""),
+		[suggestion, suggest] = state(null);
+	function noteUsage(data) {
+		if (data?.usage) {
+			workspace((old) => ({ ...old, usage: data.usage }));
+		}
+	}
+	function plan(brief) {
+		job(async () => {
+			const data = await api("plan", { brief, objective: goal });
+			if (!data) {
+				return;
+			}
+			noteUsage(data);
+			const { target, state: region, city, zip, source } = data.plan;
+			query({ ...defaultFilter, target, state: region, city, zip, source });
+			propose(data);
+			assess(null);
+			list([]);
+			pick([]);
+			showBatch(null);
+		});
+	}
+	function analyze() {
+		job(async () => {
+			const data = await api("assess", { objective: goal, ids: results.map((x) => x.id) });
+			if (data) {
+				noteUsage(data);
+				assess(data);
+			}
+		});
+	}
+
 	const [w, workspace] = state(),
 		[busy, wait] = state(false),
 		[error, fail] = state(""),
@@ -321,6 +357,8 @@ function App() {
 		});
 	}
 	async function search(params, index = 0) {
+		assess(null);
+		propose(null);
 		const input = { ...defaultFilter, ...params };
 		query(input);
 		turn(0);
@@ -330,6 +368,7 @@ function App() {
 		open("");
 		list([]);
 		showBatch(null);
+		assess(null);
 		const data = await api("search", { ...input, page: index });
 		if (!data) {
 			return;
@@ -343,6 +382,7 @@ function App() {
 						.some((x) => x.trim() && l.company.toLowerCase().includes(x.trim())),
 			),
 		);
+		noteUsage(data);
 		showBatch({ index, input, more: data.more, summary: data.summary });
 	}
 	async function init() {
@@ -351,6 +391,7 @@ function App() {
 			return;
 		}
 		workspace(data);
+		setGoal(data.profile.objective || "");
 		query({
 			...defaultFilter,
 			target:
@@ -364,6 +405,7 @@ function App() {
 		queueMicrotask(() => job(init));
 	}, []);
 	function detail(l) {
+		suggest(null);
 		focus(l.id);
 		open("lead");
 	}
@@ -594,6 +636,7 @@ function App() {
 								"ZIP",
 								"Source",
 								"Source record",
+								"Attribution and terms",
 								"Registration",
 								"Filed",
 								"Stage",
@@ -610,6 +653,13 @@ function App() {
 								l.zip,
 								l.source,
 								l.url,
+								l.source === "OpenStreetMap"
+									? "© OpenStreetMap contributors · ODbL https://www.openstreetmap.org/copyright"
+									: l.source === "Colorado SOS"
+										? "Colorado SOS https://data.colorado.gov/terms"
+										: l.source === "New York DOS"
+											? "New York DOS https://data.ny.gov/dataset/OPEN-NY-Terms-Of-Use/77gx-ii52"
+											: "",
 								l.registration,
 								l.filed,
 								l.stage || "New",
@@ -781,7 +831,14 @@ function App() {
 								][tab]
 							}
 						</h1>
-						<p>Public business data · Campaigns are simulated · No email is sent</p>
+						<p>
+							{w.sources === "fixtures"
+								? "Fictional local listings"
+								: w.sources === "public"
+									? "Public business data"
+									: "Directory offline"}{" "}
+							· Campaigns are simulated · No email is sent
+						</p>
 					</div>
 					{tab === 0 ? (
 						<button type="button" onClick={() => open("filters")}>
@@ -797,9 +854,25 @@ function App() {
 				</div>
 				{!modal && alert}
 				{notice && !modal && <p role="status">{notice}</p>}
-				{busy && <div className="progress" />}
+				{busy && <div className="progress" role="status" aria-label="Processing request" />}
 				{tab === 0 && (
 					<>
+						{
+							<Planner
+								profile={p}
+								busy={busy}
+								run={plan}
+								mode={w.assistantMode}
+								proposal={proposal}
+								goal={goal}
+								setGoal={setGoal}
+								apply={update}
+								reset={() => {
+									propose(null);
+									assess(null);
+								}}
+							/>
+						}
 						{q.source !== "registry" && (
 							<MapView
 								results={results}
@@ -812,7 +885,7 @@ function App() {
 								job(() => search(q));
 							}}
 						>
-							<div className="sources">
+							<div className="sources" id="criteria">
 								<button
 									type="button"
 									disabled={busy}
@@ -820,6 +893,7 @@ function App() {
 									onClick={() => {
 										query({ ...q, source: "directory" });
 										showBatch(null);
+										assess(null);
 										list([]);
 										pick([]);
 									}}
@@ -839,6 +913,7 @@ function App() {
 											zip: "",
 										});
 										showBatch(null);
+										assess(null);
 										list([]);
 										pick([]);
 									}}
@@ -919,7 +994,7 @@ function App() {
 									/>
 								</label>
 								<button type="submit" className="primary" disabled={busy}>
-									<Search /> {busy ? "Searching…" : "Search"}
+									<Search /> {busy ? "Searching…" : proposal ? "Confirm & search" : "Search"}
 								</button>
 							</div>
 							<div className="line">
@@ -982,6 +1057,28 @@ function App() {
 							]}
 						/>
 					</>
+				)}
+				{tab === 0 && results.length > 0 && (
+					<Recommendations
+						answer={answer}
+						run={analyze}
+						busy={busy}
+						results={results}
+						saved={saved}
+						dismissed={w.dismissed}
+						dismiss={(id, undo) => change("dismiss", { id, undo }, undo ? "Restored" : "Dismissed")}
+						save={(id) => bulk([id])}
+						draft={(l, item) => {
+							focus(l.id);
+							suggest(item);
+							open("lead");
+						}}
+						view={detail}
+						refine={() => {
+							propose(null);
+							assess(null);
+						}}
+					/>
 				)}
 				{tab < 2 && table}
 				{tab === 2 && (
@@ -1220,18 +1317,41 @@ function App() {
 						onSubmit={(e) => {
 							const data = form(e);
 							change("profile", data, "Company updated", () => {
+								setGoal(data.objective);
+								propose(null);
+								pick([]);
 								query({ ...defaultFilter, target: data.targets.split(",")[0].trim() });
 								list([]);
 								showBatch(null);
+								assess(null);
 							});
 						}}
 					>
 						{profileFields(p)}
+						<label>
+							Preferred geography
+							<input
+								name="geography"
+								maxLength={80}
+								defaultValue={p.geography}
+								placeholder="Denver, CO"
+							/>
+						</label>
+						<label>
+							Commercial objective
+							<input
+								name="objective"
+								maxLength={140}
+								defaultValue={p.objective}
+								placeholder="Book a pilot"
+							/>
+						</label>
 						<button type="submit" className="primary">
 							Save profile
 						</button>
 					</form>
 				)}
+				{tab === 5 && <Controls usage={w.usage} job={job} api={api} />}
 				<footer>
 					Prospecting Studio · Business listings ©{" "}
 					<a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors (ODbL)</a> ·
@@ -1345,6 +1465,7 @@ function App() {
 					{modal === "lead" && (
 						<Details
 							l={lead}
+							suggestion={suggestion}
 							{...{ p, c, events, change, bulk, selectCampaign, busy }}
 							m={member(lead.id)}
 						/>
@@ -1354,7 +1475,7 @@ function App() {
 		</>
 	);
 }
-function Details({ l, p, c, m, events, change, bulk, selectCampaign, busy }) {
+function Details({ suggestion, l, p, c, m, events, change, bulk, selectCampaign, busy }) {
 	const first = c.sequence[0][m?.variant || "A"];
 	const history = events.filter((e) => e.id === l.id);
 	return (
@@ -1402,6 +1523,15 @@ function Details({ l, p, c, m, events, change, bulk, selectCampaign, busy }) {
 					? "Variant " + m.variant + " · " + m.sent + " of 3 sent"
 					: "New enrollment · Automatic A/B assignment"}
 			</p>
+			{suggestion && (
+				<p>
+					{m?.sent
+						? "The first step has already run. Choose an unsent campaign to review this draft."
+						: l.draft
+							? "Saving replaces the existing draft. Review before saving."
+							: "Suggested draft · review before saving. No email will be sent."}
+				</p>
+			)}
 			{!m?.sent && (
 				<form
 					key={c.id}
@@ -1413,7 +1543,7 @@ function Details({ l, p, c, m, events, change, bulk, selectCampaign, busy }) {
 							name="draft"
 							rows="6"
 							maxLength={3000}
-							defaultValue={l.draft || merge(first.body, l, p)}
+							defaultValue={suggestion?.draft || l.draft || merge(first.body, l, p)}
 						/>
 					</label>
 					<button type="submit">Save draft &amp; lead</button>
