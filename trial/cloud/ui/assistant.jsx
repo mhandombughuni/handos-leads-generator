@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Sparkles, ArrowRight } from "lucide-react";
+import { ProspectingAssistant } from "./pilot-ui";
+import { Sparkles } from "lucide-react";
 
 export function Planner({
 	navigate,
@@ -26,40 +27,18 @@ export function Planner({
 	const choices = named.length ? named : leads;
 
 	return (
-		<section className="panel advisor" id="advisor">
-			<div className="line">
-				<h2>
-					<Sparkles /> AI Prospecting Assistant
-				</h2>
-				<em>{proposal?.mode || mode}</em>
-			</div>
-			<form
-				onSubmit={(e) => {
-					e.preventDefault();
-					run(brief);
-				}}
-				className="brief"
-			>
-				<label>
-					How can I help today?
-					<input
-						required
-						minLength={4}
-						maxLength={400}
-						disabled={busy}
-						placeholder="Try “List hotels in Denver, CO”, “Open analytics” or “Rewrite my email”"
-						value={brief}
-						onChange={(e) => {
-							setBrief(e.target.value);
-							expand(false);
-							reset();
-						}}
-					/>
-				</label>
-				<button type="submit" disabled={busy} className="primary">
-					Ask assistant <ArrowRight />
-				</button>
-			</form>
+		<ProspectingAssistant
+			profile={profile}
+			prompt={brief}
+			setPrompt={(value) => {
+				setBrief(value);
+				expand(false);
+				reset();
+			}}
+			mode={proposal?.mode || mode}
+			run={run}
+			disabled={busy}
+		>
 			{action && (
 				<div className="proposal" role="status">
 					{action.style ? (
@@ -144,7 +123,34 @@ export function Planner({
 				</div>
 			)}
 			{proposal?.plan && (
-				<div className="proposal" aria-live="polite">
+				<div
+					className="proposal"
+					aria-live="polite"
+					role="region"
+					aria-label="Suggested search criteria"
+				>
+					<div className="pilot-criteria">
+						<div>
+							<strong>
+								{proposal.plan.target || "Choose a category"} ·{" "}
+								{proposal.plan.zip ||
+									[proposal.plan.city, proposal.plan.state].filter(Boolean).join(", ") ||
+									"Nationwide"}
+							</strong>
+							<p>Ownership, intent and need remain unverified.</p>
+						</div>
+						<button
+							type="button"
+							disabled={busy || !proposal.plan.target}
+							onClick={() => {
+								const { target, state, city, zip, source } = proposal.plan;
+								apply({ target, state, city, zip, source });
+								document.getElementById("criteria")?.scrollIntoView();
+							}}
+						>
+							Use these criteria
+						</button>
+					</div>
 					<b>Review the search fields below</b>
 					<p>{proposal.plan.strategy}</p>
 					{proposal.limit ? (
@@ -166,9 +172,10 @@ export function Planner({
 								"Compare the ranked evidence and save promising"
 							) : (
 								<>
-									Choose <strong>Analyze matches</strong> to compare the evidence and save promising
+									Choose <strong>Analyze matches</strong> to compare the evidence and save
+									promising{" "}
 								</>
-							)}
+							)}{" "}
 							prospects.
 						</li>
 					</ol>
@@ -189,7 +196,7 @@ export function Planner({
 					<a href="#criteria">Edit search criteria ↓</a>
 				</div>
 			)}
-		</section>
+		</ProspectingAssistant>
 	);
 }
 

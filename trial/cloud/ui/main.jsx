@@ -27,6 +27,8 @@ import {
 import L from "leaflet";
 import cities from "../../../lib/us-map-cities.json";
 import { nearestCity } from "../../../lib/map-location";
+import { WorkspaceViews, StatusBadge } from "./pilot-ui";
+import { Sparkles } from "lucide-react";
 import { steps, experiment, stops, merge } from "../shared";
 const tabs = [
 	"Prospecting",
@@ -101,7 +103,12 @@ function csv(rows) {
 	a.click();
 	setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-function MapView({ results, choose }) {
+function MapView({ results, choose, inspect }) {
+	const inspector = useRef(inspect);
+	effect(() => {
+		inspector.current = inspect;
+	}, [inspect]);
+	const pointsKey = JSON.stringify(results.map((l) => [l.id, l.lat, l.lng, l.company]));
 	const box = useRef(),
 		map = useRef(),
 		markers = useRef(),
@@ -109,12 +116,13 @@ function MapView({ results, choose }) {
 	effect(() => {
 		callback.current = choose;
 	}, [choose]);
-	const [note, set] = state(
-		"Click near a city to select it, then search. Drag to explore or use + / − to zoom.",
-	);
+	const [note, set] = state("Open a pin for lead details. Click elsewhere to set a search area.");
 	effect(() => {
 		const m = (map.current = L.map(box.current, {
 			scrollWheelZoom: false,
+			zoomAnimation: false,
+			fadeAnimation: false,
+			markerZoomAnimation: false,
 			minZoom: 3,
 			maxZoom: 16,
 		}).setView([38, -97], 4));
@@ -122,14 +130,14 @@ function MapView({ results, choose }) {
 			attribution:
 				'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 		})
-			.on("tileerror", () => set("Map tiles unavailable. Use city, state or ZIP below."))
+			.on("tileerror", () => set("Map tiles unavailable. Use city, state or ZIP above."))
 			.addTo(m);
 		markers.current = L.layerGroup().addTo(m);
 		let pin;
 		m.on("click", (e) => {
 			const match = nearestCity(cities, e.latlng.lat, e.latlng.lng);
 			if (!match) {
-				set("Zoom closer to a US city or type a location below.");
+				set("Zoom closer to a US city or type a location above.");
 				return;
 			}
 			pin?.remove();
@@ -141,10 +149,15 @@ function MapView({ results, choose }) {
 			callback.current(match.city[0], match.city[1]);
 			set(match.label + " selected. Search to update results.");
 		});
-		const observer = new ResizeObserver(() => m.invalidateSize());
+		const observer = new ResizeObserver(() => {
+			if (box.current?.isConnected) {
+				m.invalidateSize({ animate: false });
+			}
+		});
 		observer.observe(box.current);
 		return () => {
 			observer.disconnect();
+			m.stop();
 			m.remove();
 		};
 	}, []);
@@ -152,42 +165,39 @@ function MapView({ results, choose }) {
 		const group = markers.current;
 		group.clearLayers();
 		const points = new Map();
-		for (const l of results) {
-			if (!l.lat) {
+		for (const [id, lat, lng, company] of JSON.parse(pointsKey)) {
+			const l = { id, lat, lng, company };
+			if (!Number.isFinite(l.lat) || !Number.isFinite(l.lng)) {
 				continue;
 			}
-			const key = l.id;
-			const point = points.get(key) || { l, count: 0 };
-			point.count++;
-			points.set(key, point);
+			points.set(l.id, l);
 		}
-		for (const { l, count } of points.values()) {
+		for (const l of points.values()) {
 			const tip = document.createElement("span");
 			tip.textContent = l.company;
 			L.circleMarker([l.lat, l.lng], {
 				bubblingMouseEvents: false,
 				color: "#fff",
 				weight: 2,
-				radius: count > 1 ? 10 : 6,
-				fillColor: "#e85f23",
+				radius: 7,
+				fillColor: "#694dc5",
 				fillOpacity: 0.95,
 			})
 				.bindTooltip(tip)
 				.on("click", () => {
-					callback.current(l.city, l.state);
-					set(l.city + " selected. Search to narrow your results.");
+					inspector.current(l);
 				})
 				.addTo(group);
 		}
 		if (points.size) {
 			map.current.fitBounds(
-				[...points.values()].map(({ l }) => [l.lat, l.lng]),
-				{ maxZoom: 11, padding: [35, 35] },
+				[...points.values()].map((l) => [l.lat, l.lng]),
+				{ animate: false, maxZoom: 11, padding: [35, 35] },
 			);
 		} else {
-			map.current.setView([38, -97], map.current.getSize().x > 700 ? 4 : 3);
+			map.current.setView([38, -97], map.current.getSize().x > 700 ? 4 : 3, { animate: false });
 		}
-	}, [results]);
+	}, [pointsKey]);
 	return (
 		<section className="map">
 			<div ref={box} className="canvas" aria-label="Interactive US prospect map" />
@@ -201,7 +211,7 @@ function MapView({ results, choose }) {
 }
 function Stats({ items }) {
 	return (
-		<div className="stats">
+		<div className={items.length > 4 ? "stats metrics" : "stats"}>
 			{items.map(([label, value, Icon]) => (
 				<section key={label}>
 					<span>
@@ -214,13 +224,18 @@ function Stats({ items }) {
 		</div>
 	);
 }
-function Dialog({ title, close, children }) {
+function Dialog({ drawer, title, close, children }) {
 	const ref = useRef();
 	effect(() => {
 		ref.current.showModal();
 	}, []);
 	return (
-		<dialog ref={ref} onCancel={close}>
+		<dialog
+			aria-label={title}
+			className={drawer ? "pilot-drawer drawer" : ""}
+			ref={ref}
+			onCancel={close}
+		>
 			<div className="line">
 				<h2>{title}</h2>
 				<button type="button" aria-label="Close" onClick={close}>
@@ -233,6 +248,7 @@ function Dialog({ title, close, children }) {
 }
 const counts = (ev, kind) => ev.filter((e) => e.kind === kind).length;
 function App() {
+	const [layout, display] = state("list");
 	const [proposal, propose] = state(null),
 		[answer, assess] = state(null),
 		[goal, setGoal] = state(""),
@@ -249,18 +265,24 @@ function App() {
 				return;
 			}
 			noteUsage(data);
-			if (data.advice || data.action) {
-				propose(data);
-				return;
-			}
-			const { target, state: region, city, zip, source } = data.plan;
-			query({ ...defaultFilter, target, state: region, city, zip, source });
 			propose(data);
-			assess(null);
-			list([]);
-			pick([]);
-			showBatch(null);
 		});
+	}
+	function applyCriteria(patch) {
+		const plan = proposal?.plan;
+		const { target, state, city, zip, source } = { ...plan, ...patch };
+		query({ ...defaultFilter, exclude: q.exclude, target, state, city, zip, source });
+		if (plan) {
+			propose({ ...proposal, plan: { ...plan, target }, applied: true });
+		}
+		display("list");
+		assess(null);
+		list([]);
+		pick([]);
+		showBatch(null);
+		find("");
+		turn(0);
+		minimum("");
 	}
 	function analyze() {
 		job(async () => {
@@ -585,12 +607,16 @@ function App() {
 				}
 			},
 		);
+	const view = !tab && q.source === "registry" ? "list" : layout;
 	const table = (
-		<section className="panel">
-			<div className="line">
+		<section className="panel pilot-board">
+			<div className="pilot-results-heading">
 				<h2>
-					{tab ? "Saved leads" : "Search results"} · {rows.length}
+					{tab ? "Saved leads" : "Discovery board"} · {rows.length}
 				</h2>
+				<WorkspaceViews view={view} onChange={display} registry={!tab && q.source === "registry"} />
+			</div>
+			<div className="line">
 				<input
 					type="search"
 					aria-label="Filter leads"
@@ -618,7 +644,7 @@ function App() {
 					<option value="email">Has email</option>
 				</select>
 			</div>
-			<div className="line tools">
+			<div className={picked.length ? "line tools selection" : "line tools"}>
 				<button type="button" onClick={() => pick(rows.slice(0, 100).map((l) => l.id))}>
 					Select all{rows.length > 100 ? " (100)" : ""}
 				</button>
@@ -691,79 +717,109 @@ function App() {
 					<Download /> CSV
 				</button>
 			</div>
-			<div className="scroll">
-				<table>
-					<thead>
-						<tr>
-							<th>
-								<input
-									type="checkbox"
-									aria-label="Select page"
-									checked={!!visible.length && visible.every((l) => picked.includes(l.id))}
-									onChange={(e) =>
-										pick(
-											e.target.checked
-												? [...new Set([...picked, ...visible.map((l) => l.id)])]
-												: picked.filter((id) => !visible.some((l) => l.id === id)),
-										)
-									}
-								/>
-							</th>
-							{["Business", "Location", "Contact details", "Stage", ""].map((t) => (
-								<th key={t}>
-									{t === "Contact details" && !tab && q.source === "registry"
-										? "Registration / filed"
-										: t}
-								</th>
-							))}
-						</tr>
-					</thead>
-					<tbody>
-						{visible.map((l) => (
-							<tr key={l.id}>
-								<td>
-									<input
-										type="checkbox"
-										aria-label={l.company}
-										checked={picked.includes(l.id)}
-										onChange={() => toggle(l.id)}
-									/>
-								</td>
-								<td>
-									<button type="button" className="link" onClick={() => detail(l)}>
-										{l.company} <ArrowUpRight />
-									</button>
-									<p>
-										{l.category || l.target} · {l.source}
-									</p>
-								</td>
-								<td>
-									{l.nearby ? "Near " : ""}
-									{[l.city, l.state].filter(Boolean).join(", ") || "Not listed"} {l.zip}
-									<p>{l.address}</p>
-								</td>
-								<td>
-									{l.phone || l.registration || l.email || "Not listed"}
-									<p>{l.phone ? l.email : l.filed}</p>
-								</td>
-								<td>{l.stage || "New"}</td>
-								<td>
-									<button type="button" onClick={() => (l.stage ? detail(l) : bulk([l.id]))}>
-										{l.stage ? (
-											<>
-												<Check /> View
-											</>
-										) : (
-											<>
-												<Bookmark /> Save
-											</>
-										)}
-									</button>
-								</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
+			<div
+				className={view === "split" ? "pilot-discovery-grid pilot-split" : "pilot-discovery-grid"}
+			>
+				{view !== "list" && (
+					<div className="boardMap">
+						{!!rows.length && (
+							<p>
+								{rows.filter((l) => Number.isFinite(l.lat) && Number.isFinite(l.lng)).length} of{" "}
+								{rows.length} listings have map coordinates.
+							</p>
+						)}
+						<MapView
+							results={rows}
+							inspect={(l) => detail(lookup(l.id))}
+							choose={(city, state) => {
+								if (tab) {
+									go(0);
+								}
+								update({ source: "directory", city, state, zip: "" });
+								requestAnimationFrame(() => document.getElementById("criteria")?.scrollIntoView());
+							}}
+						/>
+					</div>
+				)}
+				{view !== "map" && (
+					<div className="scroll">
+						<table>
+							<thead>
+								<tr>
+									<th>
+										<input
+											type="checkbox"
+											aria-label="Select page"
+											checked={!!visible.length && visible.every((l) => picked.includes(l.id))}
+											onChange={(e) =>
+												pick(
+													e.target.checked
+														? [...new Set([...picked, ...visible.map((l) => l.id)])]
+														: picked.filter((id) => !visible.some((l) => l.id === id)),
+												)
+											}
+										/>
+									</th>
+									{["Business", "Location", "Contact details", "Stage", ""].map((t) => (
+										<th key={t}>
+											{t === "Contact details" && !tab && q.source === "registry"
+												? "Registration / filed"
+												: t}
+										</th>
+									))}
+								</tr>
+							</thead>
+							<tbody>
+								{visible.map((l) => (
+									<tr key={l.id} data-selected={picked.includes(l.id)}>
+										<td>
+											<input
+												type="checkbox"
+												aria-label={l.company}
+												checked={picked.includes(l.id)}
+												onChange={() => toggle(l.id)}
+											/>
+										</td>
+										<td>
+											<button type="button" className="link" onClick={() => detail(l)}>
+												{l.company} <ArrowUpRight />
+											</button>
+											<p>
+												{l.category || l.target}{" "}
+												<span className="pilot-source">{l.source || "Manual"}</span>
+											</p>
+										</td>
+										<td>
+											{l.nearby ? "Near " : ""}
+											{[l.city, l.state].filter(Boolean).join(", ") || "Not listed"} {l.zip}
+											<p>{l.address}</p>
+										</td>
+										<td>
+											{l.phone || l.registration || l.email || "Not listed"}
+											<p>{l.phone ? l.email : l.filed}</p>
+										</td>
+										<td>
+											<StatusBadge stage={l.stage || "New"} />
+										</td>
+										<td>
+											<button type="button" onClick={() => (l.stage ? detail(l) : bulk([l.id]))}>
+												{l.stage ? (
+													<>
+														<Check /> View
+													</>
+												) : (
+													<>
+														<Bookmark /> Save
+													</>
+												)}
+											</button>
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				)}
 			</div>
 			{!rows.length && (
 				<p>
@@ -774,17 +830,23 @@ function App() {
 							: "No matches. Try a different keyword or clear the filters."}
 				</p>
 			)}
-			<div className="line">
-				<span>
-					{rows.length ? num * 8 + 1 : 0}–{num * 8 + visible.length} of {rows.length}
-				</span>
-				<button type="button" disabled={!num} onClick={() => turn(num - 1)}>
-					Previous
-				</button>
-				<button type="button" disabled={(num + 1) * 8 >= rows.length} onClick={() => turn(num + 1)}>
-					Next
-				</button>
-			</div>
+			{view !== "map" && (
+				<div className="line">
+					<span>
+						{rows.length ? num * 8 + 1 : 0}–{num * 8 + visible.length} of {rows.length}
+					</span>
+					<button type="button" disabled={!num} onClick={() => turn(num - 1)}>
+						Previous
+					</button>
+					<button
+						type="button"
+						disabled={(num + 1) * 8 >= rows.length}
+						onClick={() => turn(num + 1)}
+					>
+						Next
+					</button>
+				</div>
+			)}
 		</section>
 	);
 	const lead = lookup(active);
@@ -834,8 +896,8 @@ function App() {
 		<>
 			{header}
 			{nav}
-			<main aria-busy={busy}>
-				<div className="line">
+			<main className="pilot-workspace" aria-busy={busy} data-screen={tab}>
+				<div className="line pilot-page-heading">
 					<div>
 						<small>
 							{p.company} / {p.industry}
@@ -843,7 +905,7 @@ function App() {
 						<h1>
 							{
 								[
-									"Find prospective clients",
+									"Discover prospects",
 									"Saved leads",
 									"Campaigns",
 									"Outreach sequences",
@@ -921,20 +983,14 @@ function App() {
 									analyze();
 									document.getElementById("matches")?.scrollIntoView();
 								}}
-								apply={update}
+								apply={applyCriteria}
 								reset={() => propose(null)}
 							/>
 						}
-						{q.source !== "registry" && (
-							<MapView
-								results={results}
-								choose={(city, state) => update({ city, state, zip: "" })}
-							/>
-						)}
 						<form
 							onSubmit={(e) => {
 								e.preventDefault();
-								job(() => search(q, 0, proposal?.limit));
+								job(() => search(q, 0, proposal?.applied ? proposal.limit : 0));
 							}}
 						>
 							<div className="sources" id="criteria">
@@ -943,6 +999,8 @@ function App() {
 									disabled={busy}
 									aria-pressed={q.source !== "registry"}
 									onClick={() => {
+										display("list");
+										propose(null);
 										query({ ...q, source: "directory" });
 										showBatch(null);
 										assess(null);
@@ -957,6 +1015,8 @@ function App() {
 									disabled={busy}
 									aria-pressed={q.source === "registry"}
 									onClick={() => {
+										display("list");
+										propose(null);
 										query({
 											...q,
 											source: "registry",
@@ -1046,7 +1106,8 @@ function App() {
 									/>
 								</label>
 								<button type="submit" className="primary" disabled={busy}>
-									<Search /> {busy ? "Searching…" : proposal?.plan ? "Confirm & search" : "Search"}
+									<Search />{" "}
+									{busy ? "Searching…" : proposal?.applied ? "Confirm & search" : "Search"}
 								</button>
 							</div>
 							<div className="line">
@@ -1200,7 +1261,9 @@ function App() {
 									<span>
 										Variant {m.variant} · {m.sent}/3 sent
 									</span>
-									<em>{m.stopped || (m.sent === 3 ? "Complete" : "Due " + date(m.due))}</em>
+									<StatusBadge
+										stage={m.stopped || (m.sent === 3 ? "Complete" : "Due " + date(m.due))}
+									/>
 									<button disabled={busy} type="button" onClick={() => detail(lookup(m.id))}>
 										View activity
 									</button>
@@ -1413,6 +1476,7 @@ function App() {
 			</main>
 			{modal && (
 				<Dialog
+					drawer={modal === "lead"}
 					title={
 						{
 							lead: lead?.company,
@@ -1516,6 +1580,7 @@ function App() {
 					)}
 					{modal === "lead" && (
 						<Details
+							fit={answer?.items.find((item) => item.id === lead.id)}
 							l={lead}
 							suggestion={suggestion}
 							{...{ p, c, events, change, bulk, selectCampaign, busy }}
@@ -1527,7 +1592,7 @@ function App() {
 		</>
 	);
 }
-function Details({ suggestion, l, p, c, m, events, change, bulk, selectCampaign, busy }) {
+function Details({ fit, suggestion, l, p, c, m, events, change, bulk, selectCampaign, busy }) {
 	const first = c.sequence[0][m?.variant || "A"];
 	const editor = useRef(null);
 	const [undo, restore] = state(suggestion?.original);
@@ -1536,8 +1601,27 @@ function Details({ suggestion, l, p, c, m, events, change, bulk, selectCampaign,
 	return (
 		<>
 			<p>
-				{l.category || l.target} · {l.source}
+				{l.category || l.target} <span className="pilot-source">{l.source || "Manual"}</span>
 			</p>
+			<div className="pilot-evidence">
+				<strong>
+					{fit
+						? fit.score + "/100 fit · " + fit.confidence + " evidence confidence"
+						: "Fit not assessed"}
+				</strong>
+				{fit && (
+					<>
+						<p>{fit.reasons.join(" · ")}</p>
+						<p>Unknown · {fit.unknown.join(", ")}</p>
+						<p>{fit.next}</p>
+					</>
+				)}
+
+				<StatusBadge stage={l.stage || "New"} />
+				<p>
+					{l.source} · {l.registration ? "Registration" : "Business listing"}
+				</p>
+			</div>
 			<h3>Business details</h3>
 			{[
 				[
@@ -1694,83 +1778,208 @@ function Details({ suggestion, l, p, c, m, events, change, bulk, selectCampaign,
 	);
 }
 function Sequence({ c, p, change, lead, busy }) {
+	const [touch, selectTouch] = state(0);
 	const [draft, set] = state(c.sequence),
 		[variant, choose] = state("A"),
 		[preview, show] = state(false);
-	const sample = lead || {
-		company: "Sample business",
-		target: p.targets,
-		contact: "Avery",
-		city: "Denver",
-	};
+	const current = draft[touch][variant];
+	const fields = useRef({});
+	const field = useRef("body");
+	const [prior, undo] = state(null);
+	function edit(key, value) {
+		set(draft.map((x, i) => (i === touch ? { ...x, [variant]: { ...current, [key]: value } } : x)));
+	}
+	function insert(token) {
+		const key = field.current;
+		const input = fields.current[key];
+		if (!input) {
+			return;
+		}
+		const start = input.selectionStart;
+		const next = current[key].slice(0, start) + token + current[key].slice(input.selectionEnd);
+		if (next.length > input.maxLength) {
+			return;
+		}
+		edit(key, next);
+		requestAnimationFrame(() => {
+			input.focus();
+			input.setSelectionRange(start + token.length, start + token.length);
+		});
+	}
+	const valid = draft.every((pair) =>
+		Object.values(pair).every((t) => t.subject.trim() && t.body.trim() && t.body.length <= 2400),
+	);
 	return (
-		<>
-			<section className="panel">
-				<div className="line">
+		<section className="panel pilot-sequence">
+			<div className="line">
+				<div>
 					<h2>{c.title}</h2>
-					{["A", "B"].map((v) => (
+					<p>Three-touch sequence · Simulation only</p>
+				</div>
+				<button type="button" onClick={() => show(!preview)}>
+					{preview ? "Edit" : "Preview"}
+				</button>
+				<button
+					type="button"
+					className="primary"
+					disabled={busy || !valid}
+					onClick={() =>
+						change("sequence", { campaign: c.id, sequence: draft }, "Sequence saved", () =>
+							undo(null),
+						)
+					}
+				>
+					Save sequence
+				</button>
+			</div>
+			<div className="pilot-timeline">
+				{steps.map((day, i) => (
+					<button
+						className="touch"
+						key={day}
+						aria-pressed={touch === i}
+						type="button"
+						onClick={() => {
+							selectTouch(i);
+							undo(null);
+						}}
+					>
+						<small>Day {day}</small>
+						<strong>{["Introduction", "Follow-up", "Close the loop"][i]}</strong>
+					</button>
+				))}
+			</div>
+			<div className="pilot-composer">
+				<section className="pilot-editor">
+					<div className="pilot-views">
+						{["A", "B"].map((v) => (
+							<button
+								type="button"
+								className="variant"
+								key={v}
+								aria-pressed={variant === v}
+								onClick={() => {
+									choose(v);
+									undo(null);
+								}}
+							>
+								Variant {v}
+							</button>
+						))}
+					</div>
+					{preview ? (
+						<div className="pilot-preview">
+							<small>
+								{lead ? "Preview for " + lead.company : "Template preview · no lead selected"}
+							</small>
+							<h3 className="previewSubject">
+								{lead ? merge(current.subject, lead, p) : current.subject}
+							</h3>
+							<pre className="previewBody">
+								{lead ? merge(current.body, lead, p) : current.body}
+							</pre>
+						</div>
+					) : (
+						<>
+							{["subject", "body"].map((key) => {
+								const Input = key === "subject" ? "input" : "textarea";
+								return (
+									<label key={key}>
+										{key === "subject" ? "Subject" : "Message"}
+										<Input
+											ref={(el) => {
+												fields.current[key] = el;
+											}}
+											value={current[key]}
+											rows={9}
+											maxLength={key === "subject" ? 100 : 2400}
+											onFocus={() => {
+												field.current = key;
+											}}
+											onChange={(e) => edit(key, e.target.value)}
+										/>
+									</label>
+								);
+							})}
+							<div className="pilot-token-row">
+								{["first_name", "company", "target", "city", "offer", "sender"].map((k) => (
+									<button
+										type="button"
+										className="token"
+										key={k}
+										onClick={() => insert("{{" + k + "}}")}
+									>
+										{"{{" + k + "}}"}
+									</button>
+								))}
+							</div>
+						</>
+					)}
+				</section>
+				<aside className="pilot-draft-assistant">
+					<h3>
+						<Sparkles /> Writing assistant
+					</h3>
+					<p>Local rewrite tools · Edit the current variant and preview it before saving.</p>
+					<div className="line">
+						{["Shorter", "Warmer", "Formal", "Direct"].map((style) => (
+							<button
+								type="button"
+								key={style}
+								disabled={preview || !current.body.trim()}
+								onClick={() => {
+									undo(current.body);
+									edit(
+										"body",
+										redraft(
+											current.body,
+											{ company: "{{company}}" },
+											{ company: "{{sender}}", offer: "{{offer}}" },
+											style,
+										),
+									);
+								}}
+							>
+								{style}
+							</button>
+						))}
+						{prior !== null && (
+							<button
+								type="button"
+								disabled={preview}
+								onClick={() => {
+									edit("body", prior);
+									undo(null);
+								}}
+							>
+								Undo rewrite
+							</button>
+						)}
+					</div>
+					<details key={touch + variant}>
+						<summary>Show saved template</summary>
+						<pre>{c.sequence[touch][variant].body}</pre>
 						<button
 							type="button"
-							className={variant === v ? "active" : ""}
-							onClick={() => choose(v)}
-							key={v}
+							onClick={() => {
+								undo(current.body);
+								show(false);
+								edit("body", c.sequence[touch][variant].body);
+							}}
 						>
-							Variant {v}
+							Use template
 						</button>
-					))}
-					<button type="button" onClick={() => show(!preview)}>
-						{preview ? "Edit" : "Preview"}
-					</button>
-					<button
-						type="button"
-						disabled={busy}
-						className="primary"
-						onClick={() =>
-							change("sequence", { campaign: c.id, sequence: draft }, "Sequence saved")
-						}
-					>
-						Save sequence
-					</button>
-				</div>
-				<p>
-					Personalization · {"{{first_name}} {{company}} {{target}} {{city}} {{offer}} {{sender}}"}
-				</p>
-			</section>
-			{draft.map((pair, i) => (
-				<section className="panel" key={i}>
-					<h2>
-						Day {steps[i]} · {["Introduction", "Follow-up", "Close the loop"][i]}
-					</h2>
-					{["subject", "body"].map((key) => {
-						const Input = key === "subject" ? "input" : "textarea",
-							value = pair[variant][key];
-						return preview ? (
-							<pre key={key}>{merge(value, sample, p)}</pre>
-						) : (
-							<label key={key}>
-								{key}
-								<Input
-									value={value}
-									rows={6}
-									maxLength={key === "subject" ? 100 : 2400}
-									onChange={(e) =>
-										set(
-											draft.map((x, j) =>
-												j === i ? { ...x, [variant]: { ...x[variant], [key]: e.target.value } } : x,
-											),
-										)
-									}
-								/>
-							</label>
-						);
-					})}
-				</section>
-			))}
+					</details>
+				</aside>
+			</div>
+			{!valid && (
+				<p role="alert">Every variant needs a subject and a message of up to 2,400 characters.</p>
+			)}
 			<p>
 				Replies, bookings, bounces and opt-outs stop follow-ups across campaigns. Sent messages keep
 				their original text.
 			</p>
-		</>
+		</section>
 	);
 }
 createRoot(document.getElementById("root")).render(<App />);

@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { handle } from "./api.js";
 import html from "../ui/index.html?raw";
+import studioTheme from "../ui/studio.css?raw";
 import css from "../ui/style.css?raw";
 import js from "../generated/client.js?raw";
 import logo from "../../../public/handos-logo.svg?raw";
@@ -9,7 +10,7 @@ const assets = new Map([
 	["/logo.svg", [logo, "image/svg+xml"]],
 	["/leaflet.css", [leaflet, "text/css"]],
 	["/", [html, "text/html"]],
-	["/style.css", [css, "text/css"]],
+	["/style.css", [css + "\n" + studioTheme, "text/css"]],
 	["/client.js", [js, "text/javascript"]],
 ]);
 export class Trial extends DurableObject<Record<string, string>> {

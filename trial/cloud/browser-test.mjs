@@ -7,6 +7,27 @@ try {
 	const page = await browser.newPage({ viewport: { width: 1470, height: 980 } });
 	page.setDefaultTimeout(8000);
 	const errors = [];
+	const capture = async (name, selector) => {
+		for (const width of [390, 1470]) {
+			await page.setViewportSize({ width, height: 980 });
+			await page
+				.locator(selector)
+				.first()
+				.evaluate((el) => el.scrollIntoView({ block: "start" }));
+			await page.evaluate(() => window.scrollBy(0, -(innerWidth < 650 ? 148 : 90)));
+			await page.screenshot({ path: "/tmp/wix-" + name + "-" + width + ".png" });
+			assert.ok(
+				await page.evaluate(
+					() =>
+						document.documentElement.scrollWidth <= innerWidth &&
+						[...document.querySelectorAll("dialog")].every(
+							(d) => d.scrollWidth <= d.clientWidth + 1,
+						),
+				),
+				name + " overflow at " + width,
+			);
+		}
+	};
 	page.on("pageerror", (e) => errors.push(e.message));
 	await page.route("**/*", (route) => {
 		const url = new URL(route.request().url());
@@ -38,6 +59,7 @@ try {
 	await click("Create account");
 	const prompt = page.getByLabel("How can I help today?");
 	await prompt.waitFor();
+	await capture("assistant", ".advisor");
 	assert.equal(await page.locator(".brief input").count(), 1);
 	await prompt.fill("Where can I see analytics?");
 	await click("Ask assistant");
@@ -47,6 +69,7 @@ try {
 	await prompt.fill("Pull a suggested list of 3 dentists from Fairfax, VA");
 	await click("Ask assistant");
 	await page.getByText(/rank up to 3 matches/).waitFor();
+	await click("Use these criteria");
 	await click("Confirm & search");
 	await page.waitForSelector(".matches article");
 	assert.equal(await page.locator(".matches article").count(), 3);
@@ -58,6 +81,8 @@ try {
 	await prompt.fill("Find hotels in Denver, CO");
 	await click("Ask assistant");
 	await page.getByText("Review the search fields below").waitFor();
+	assert.ok((await page.locator("tbody tr").count()) > 0);
+	await click("Use these criteria");
 	assert.equal(await page.locator("tbody tr").count(), 0);
 	assert.equal(await page.locator(".filters select").inputValue(), "CO");
 	await page.locator(".filters select").selectOption("VA");
@@ -110,8 +135,14 @@ try {
 	await click("Close");
 	await page.locator("tbody .link").first().click();
 	await page.getByText("Business details").waitFor();
+	await capture("drawer", "dialog");
 	await click("Close");
+	await click("Map view");
 	await page.waitForSelector(".leaflet-interactive:visible");
+	assert.equal(await page.locator("tbody").count(), 0);
+	await click("Split view");
+	await capture("split", ".pilot-board");
+	await page.waitForSelector("tbody tr");
 	await page.waitForFunction(() => document.querySelectorAll(".leaflet-tile-loaded").length > 3);
 	await page.waitForFunction(
 		() => getComputedStyle(document.querySelector(".leaflet-tile-loaded")).opacity === "1",
@@ -142,9 +173,14 @@ try {
 		target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	});
 	await page.waitForFunction(() => Boolean(document.querySelector(".filters select").value));
+	await page.locator("dialog.drawer").waitFor();
+	await click("Close");
+	await click("List view");
 	await page.getByLabel("Select page").check();
+	await capture("list", ".pilot-board");
 	await click("Review enrollment");
 	await click("Enroll eligible leads");
+	await capture("campaigns", 'main[data-screen="2"]');
 	await page.getByRole("button", { name: /Run due messages/ }).click();
 	await click("View activity");
 	await click("Replied");
@@ -154,9 +190,21 @@ try {
 		.waitFor();
 	await click("Close");
 	await click("Sequences");
+	await capture("sequence", ".pilot-sequence");
+	await click("Variant B");
+	await page.locator(".touch").nth(1).click();
+	await click("Warmer");
+	await click("Undo rewrite");
+	await click("Save sequence");
+	await page.getByText("Sequence saved", { exact: true }).waitFor();
 	await click("Preview");
 	await click("Analytics");
+	await capture("analytics", "main");
 	await page.getByText("Campaign performance").waitFor();
+	await click("Company profile");
+	await capture("profile", "main");
+	await click("Saved leads");
+	await capture("saved", ".pilot-board");
 	assert.deepEqual(errors, []);
 	process.stdout.write("WebKit passed");
 } finally {

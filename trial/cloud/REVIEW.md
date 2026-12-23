@@ -13,7 +13,7 @@ This local branch starts at prospecting-studio b01b3ec. The live demo has not be
 ## Assistant tasks
 
 - Ask “Where are my saved leads?” or type “Help” for suggested destinations. Use Ask assistant to return from other tabs.
-- Try “Pull a suggested list of 3 dentists from Fairfax, VA”. Review the filters and confirm. This uses one discovery and one assessment on cache misses. The shortlist ranks the current page, excludes dismissed entries and leaves the complete results table available. Use one city, state or ZIP per request. Location-only lists default to the first target in the company profile.
+- Try “Pull a suggested list of 3 dentists from Fairfax, VA”. Select Use these criteria, review the editable filters and confirm. This uses one discovery and one assessment on cache misses. The shortlist ranks the current page, excludes dismissed entries and leaves the complete results table available. Use one city, state or ZIP per request. Location-only lists default to the first target in the company profile.
 - Ask “Rewrite my email to be warmer” and choose a lead. The browser uses the saved draft or the current campaign template. Review the proposal, undo or edit it, then save explicitly. Tone controls also work on unsaved text in the lead editor. Rewrite rules can omit details when shortening. They do not send messages or change campaign templates.
 - Navigation and tone controls use local rules. The optional staging model supports planning and assessment. Avoid including sensitive content in the prompt.
 
@@ -29,9 +29,10 @@ npm run build
 node smoke.mjs
 npm exec playwright install webkit
 node browser-test.mjs
+node pilot-browser-test.mjs
 ```
 
-The first two commands generate client files and types. The isolated suite uses in-memory SQLite, stubbed external calls and synthetic signed events. The last two test scripts targeting localhost create fictional accounts in the local simulator. WebKit intercepts external map tiles. Screenshots are saved under /tmp. Avoid parallel build and browser runs. The legacy root package has separate npm test and npm run typecheck commands.
+The first two commands generate client files and types. The isolated suite uses in-memory SQLite, stubbed external calls and synthetic signed events. The three test scripts targeting localhost create fictional accounts in the local simulator. WebKit substitutes neutral tiles and Chrome blocks public tiles. The pilot test uses the Mac Chrome installation or CHROMIUM_PATH. Screenshots are saved under /tmp. Avoid parallel build and browser runs. The legacy root package has separate npm test and npm run typecheck commands.
 
 - [ ] Use a fictional company with an offer, audience, territory and objective. Request hotels in Denver, CO. Check the simulated label and edit the filters before confirmation. Try a vague brief, an unsupported registry state and an empty result using a stub.
 - [ ] Inspect map selection and five aligned controls at 390 and 1470 px. Local fixtures are illustrative, with eight records per supported query. They do not reproduce nationwide coverage or validate real addresses.

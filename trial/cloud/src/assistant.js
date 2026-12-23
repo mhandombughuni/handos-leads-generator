@@ -1,3 +1,4 @@
+import { suggestCriteria } from "../ui/pilot-criteria";
 import { actionFor, shortlistRequest } from "./actions";
 import { z } from "zod";
 import cities from "../../../lib/us-map-cities.json";
@@ -114,12 +115,31 @@ export function parseBrief(raw, profile) {
 		state = "";
 	}
 	const source = /registr|registered|filings|incorporated/i.test(brief) ? "registry" : "directory";
-	const target = parts[0]
+	let target = parts[0]
 		.replace(
 			/^(?:(?:could|would|can) you |please |give me |list |locate |find |show |me |look for |search for |identify |target |i want |i am looking for |i’m looking for |to |prospect for |prospect |reach |local |newly |registered |companies named |businesses named |\d+ )+/i,
 			"",
 		)
 		.trim();
+	const fallback = suggestCriteria(brief, profile.targets, cities, {
+		target: "",
+		state: "",
+		city: "",
+		zip: "",
+		exclude: "",
+		source,
+	});
+	if (source === "directory") {
+		if (!state && !zip && city && fallback.city.toLowerCase() === city.toLowerCase()) {
+			state = fallback.state;
+		}
+		if (/^(?:independent(?:ly owned)?|owner[- ]owned) /i.test(target)) {
+			target = target.replace(/^(?:independent(?:ly owned)?|owner[- ]owned) /i, "");
+		}
+		if (fallback.target.startsWith('"')) {
+			target = fallback.target;
+		}
+	}
 	const options = sectors.find(([re]) => re.test(norm(target)))?.[1] || [];
 	const alternatives = [
 		...new Set([...options, ...profile.targets.split(",").map((x) => x.trim())]),
@@ -127,7 +147,7 @@ export function parseBrief(raw, profile) {
 		.filter((x) => norm(x) !== norm(target) && label.safeParse(x).success)
 		.slice(0, 3);
 	return {
-		target: label.safeParse(target).success ? target : "",
+		target: label.safeParse(target).success || /^"[^"]{2,88}"$/.test(target) ? target : "",
 		state,
 		city: city.slice(0, 80),
 		zip,
