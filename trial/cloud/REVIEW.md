@@ -10,6 +10,13 @@ This local branch starts at prospecting-studio b01b3ec. The live demo has not be
 - Added comparison, dismissal, restoration, saved drafts, usage reporting, session revocation, JSON export and deletion of unsaved leads and caches. Saved work, campaign history and accounting remain. No contact enrichment, email or SMS transport is present in this Worker.
 - Added membership checks, reservations, request throttles, source selection and test billing. Patched dependencies in both lockfiles. Root and Worker npm audits reported zero known vulnerabilities at review time. Recheck advisories before any release.
 
+## Assistant tasks
+
+- Ask “Where are my saved leads?” or type “Help” for suggested destinations. Use Ask assistant to return from other tabs.
+- Try “Pull a suggested list of 3 dentists from Fairfax, VA”. Review the filters and confirm. This uses one discovery and one assessment on cache misses. The shortlist ranks the current page, excludes dismissed entries and leaves the complete results table available. Use one city, state or ZIP per request. Location-only lists default to the first target in the company profile.
+- Ask “Rewrite my email to be warmer” and choose a lead. The browser uses the saved draft or the current campaign template. Review the proposal, undo or edit it, then save explicitly. Tone controls also work on unsaved text in the lead editor. Rewrite rules can omit details when shortening. They do not send messages or change campaign templates.
+- Navigation and tone controls use local rules. The optional staging model supports planning and assessment. Avoid including sensitive content in the prompt.
+
 ## Verify locally
 
 From trial/cloud with the local server running in another terminal and a local-only .dev.vars file, run

@@ -1,3 +1,4 @@
+import { actionFor, shortlistRequest } from "./actions";
 import { z } from "zod";
 import cities from "../../../lib/us-map-cities.json";
 import metros from "./metros.json";
@@ -357,7 +358,16 @@ export async function assist({
 		.trim()
 		.max(140)
 		.parse(objective || profile.objective || "Start a conversation");
-	const question = task === "plan" && asksAdvice(brief.trim());
+	const text = task === "plan" ? z.string().trim().min(3).max(400).parse(brief) : "";
+	const action = task === "plan" && actionFor(text);
+	if (action) {
+		return { action, mode: "Workspace assistant · local" };
+	}
+	const shortlist = task === "plan" && shortlistRequest(text, profile);
+	if (shortlist) {
+		brief = shortlist.brief.slice(0, 400);
+	}
+	const question = task === "plan" && !shortlist && asksAdvice(brief.trim());
 	const operation = question ? "advice" : task;
 	const baseline = task === "plan" ? parseBrief(brief, profile) : null;
 	const vectors = leads.map((l) => evidence(l, criteria, profile));
@@ -385,7 +395,7 @@ export async function assist({
 		return { mode, advice: coaching(brief, profile, goal, output) };
 	}
 	if (baseline) {
-		return { mode, plan: guidance(output || baseline, profile) };
+		return { mode, limit: shortlist?.limit, plan: guidance(output || baseline, profile) };
 	}
 	return {
 		mode,

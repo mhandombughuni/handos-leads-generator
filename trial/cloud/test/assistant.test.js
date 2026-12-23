@@ -104,3 +104,14 @@ it("recognizes a first-person prospecting request", async () => {
 	});
 	expect(result.plan).toMatchObject({ target: "dentists", city: "Miami", state: "FL" });
 });
+const ask = (brief) => assist({ ...request, brief });
+it("routes workspace tasks and builds geographic shortlists", async () => {
+	expect((await ask("Where can I see my analytics?")).action.tab).toBe(4);
+	expect((await ask("Redraft the email to be warmer")).action.style).toBe("Warmer");
+	const result = await ask("Pull a suggested list of 3 dentists from Fairfax, VA");
+	expect(result.limit).toBe(3);
+	expect(result.plan).toMatchObject({ target: "dentists", city: "Fairfax", state: "VA" });
+	expect((await ask("Suggest prospects in Denver, CO")).plan.target).toBe("Hotels");
+	expect((await ask("Pull suggested lists from 22030")).plan.zip).toBe("22030");
+	expect((await ask("Find 5 clinics near Boston, MA")).limit).toBe(5);
+});

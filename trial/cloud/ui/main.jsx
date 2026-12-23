@@ -1,3 +1,4 @@
+import { redraft } from "./redraft";
 import { Planner, Recommendations, Controls } from "./assistant";
 import { createRoot } from "react-dom/client";
 import { useState as state, useEffect as effect, useRef } from "react";
@@ -248,7 +249,7 @@ function App() {
 				return;
 			}
 			noteUsage(data);
-			if (data.advice) {
+			if (data.advice || data.action) {
 				propose(data);
 				return;
 			}
@@ -360,7 +361,7 @@ function App() {
 			tell(msg);
 		});
 	}
-	async function search(params, index = 0) {
+	async function search(params, index = 0, limit = 0) {
 		assess(null);
 		propose(null);
 		const input = { ...defaultFilter, ...params };
@@ -377,17 +378,33 @@ function App() {
 		if (!data) {
 			return;
 		}
-		list(
-			data.leads.filter(
-				(l) =>
-					!input.exclude
-						.toLowerCase()
-						.split(",")
-						.some((x) => x.trim() && l.company.toLowerCase().includes(x.trim())),
-			),
+		const rows = data.leads.filter(
+			(l) =>
+				!input.exclude
+					.toLowerCase()
+					.split(",")
+					.some((x) => x.trim() && l.company.toLowerCase().includes(x.trim())),
 		);
+		list(rows);
 		noteUsage(data);
 		showBatch({ index, input, more: data.more, summary: data.summary });
+		if (limit && rows.length) {
+			const ranked = await api("assess", { objective: goal, ids: rows.map((r) => r.id) });
+			if (!ranked) {
+				return;
+			}
+			noteUsage(ranked);
+			const items = ranked.items.filter((x) => !w.dismissed.includes(x.id)).slice(0, limit);
+			assess({ ...ranked, items });
+			tell(
+				"Shortlist · " +
+					items.length +
+					" ranked matches from " +
+					rows.length +
+					" results. All results remain below.",
+			);
+			requestAnimationFrame(() => document.getElementById("matches")?.scrollIntoView());
+		}
 	}
 	async function init() {
 		const data = await api("workspace");
@@ -856,6 +873,19 @@ function App() {
 						actions
 					) : null}
 				</div>
+				{tab !== 0 && (
+					<button
+						type="button"
+						className="link"
+						onClick={() => {
+							go(0);
+							propose(null);
+							requestAnimationFrame(() => document.querySelector("#advisor input")?.focus());
+						}}
+					>
+						Ask assistant
+					</button>
+				)}
 				{!modal && alert}
 				{notice && !modal && <p role="status">{notice}</p>}
 				{busy && <div className="progress" role="status" aria-label="Processing request" />}
@@ -863,6 +893,24 @@ function App() {
 					<>
 						{
 							<Planner
+								navigate={(i) => {
+									go(i);
+									if (i === 0) {
+										document.getElementById("criteria")?.scrollIntoView();
+									}
+								}}
+								leads={[
+									...new Map(
+										[...saved, ...results.map((l) => lookup(l.id))].map((l) => [l.id, l]),
+									).values(),
+								]}
+								rewrite={(l, style) => {
+									const m = member(l.id);
+									const original = l.draft || merge(c.sequence[0][m?.variant || "A"].body, l, p);
+									suggest({ draft: redraft(original, l, p, style), original });
+									focus(l.id);
+									open("lead");
+								}}
 								profile={p}
 								busy={busy}
 								run={plan}
@@ -886,7 +934,7 @@ function App() {
 						<form
 							onSubmit={(e) => {
 								e.preventDefault();
-								job(() => search(q));
+								job(() => search(q, 0, proposal?.limit));
 							}}
 						>
 							<div className="sources" id="criteria">
@@ -1481,6 +1529,9 @@ function App() {
 }
 function Details({ suggestion, l, p, c, m, events, change, bulk, selectCampaign, busy }) {
 	const first = c.sequence[0][m?.variant || "A"];
+	const editor = useRef(null);
+	const [undo, restore] = state(suggestion?.original);
+
 	const history = events.filter((e) => e.id === l.id);
 	return (
 		<>
@@ -1544,12 +1595,41 @@ function Details({ suggestion, l, p, c, m, events, change, bulk, selectCampaign,
 					<label>
 						Personal first message · overrides the default for this lead
 						<textarea
+							ref={editor}
 							name="draft"
 							rows="6"
 							maxLength={3000}
 							defaultValue={suggestion?.draft || l.draft || merge(first.body, l, p)}
 						/>
 					</label>
+					<div className="line">
+						<small>Rewrite locally</small>
+						{["Shorter", "Warmer", "Formal", "Direct", "Follow-up"].map((style) => (
+							<button
+								type="button"
+								key={style}
+								onClick={() => {
+									const current = editor.current.value;
+									restore(current);
+									editor.current.value = redraft(current, l, p, style);
+									editor.current.focus();
+								}}
+							>
+								{style}
+							</button>
+						))}
+						{undo !== undefined && (
+							<button
+								type="button"
+								onClick={() => {
+									editor.current.value = undo;
+									restore(undefined);
+								}}
+							>
+								Undo rewrite
+							</button>
+						)}
+					</div>
 					<button type="submit">Save draft &amp; lead</button>
 				</form>
 			)}

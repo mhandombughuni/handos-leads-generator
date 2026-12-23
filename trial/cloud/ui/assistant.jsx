@@ -1,8 +1,30 @@
 import { useState } from "react";
 import { Sparkles, ArrowRight } from "lucide-react";
 
-export function Planner({ profile, busy, run, proposal, hasResults, analyze, apply, reset, mode }) {
+export function Planner({
+	navigate,
+	leads,
+	rewrite,
+	profile,
+	busy,
+	run,
+	proposal,
+	hasResults,
+	analyze,
+	apply,
+	reset,
+	mode,
+}) {
 	const [brief, setBrief] = useState("");
+	const [expanded, expand] = useState(false);
+	const action = proposal?.action;
+	const named = action?.style
+		? leads.filter((l) =>
+				brief.toLowerCase().includes(l.company.toLowerCase().split(" (fictional)")[0]),
+			)
+		: [];
+	const choices = named.length ? named : leads;
+
 	return (
 		<section className="panel advisor" id="advisor">
 			<div className="line">
@@ -25,10 +47,11 @@ export function Planner({ profile, busy, run, proposal, hasResults, analyze, app
 						minLength={4}
 						maxLength={400}
 						disabled={busy}
-						placeholder="Find hotels in Denver, CO or ask how to qualify leads"
+						placeholder="Try “List hotels in Denver, CO”, “Open analytics” or “Rewrite my email”"
 						value={brief}
 						onChange={(e) => {
 							setBrief(e.target.value);
+							expand(false);
 							reset();
 						}}
 					/>
@@ -37,6 +60,46 @@ export function Planner({ profile, busy, run, proposal, hasResults, analyze, app
 					Ask assistant <ArrowRight />
 				</button>
 			</form>
+			{action && (
+				<div className="proposal" role="status">
+					{action.style ? (
+						<>
+							<b>{action.style} rewrite · Choose a prospect</b>
+							<p>
+								{choices.length
+									? "Review the draft before saving. Nothing will be sent."
+									: "Run a search or add a saved lead first."}
+							</p>
+							<div className="line">
+								{choices.slice(0, expanded ? choices.length : 5).map((l) => (
+									<button key={l.id} type="button" onClick={() => rewrite(l, action.style)}>
+										{l.company} · {l.city} {l.draft ? "· Saved draft" : ""}
+									</button>
+								))}
+								{choices.length > 5 && !expanded && (
+									<button onClick={() => expand(true)} type="button">
+										Show more prospects
+									</button>
+								)}
+								{!choices.length && (
+									<button type="button" onClick={() => navigate(1)}>
+										Open saved leads
+									</button>
+								)}
+							</div>
+						</>
+					) : (
+						(action.tour || [action]).map((item) => (
+							<div className="line" key={item.tab}>
+								<button type="button" onClick={() => navigate(item.tab)}>
+									Open {item.title}
+								</button>
+								<span>{item.hint}</span>
+							</div>
+						))
+					)}
+				</div>
+			)}
 			{proposal?.advice && (
 				<div className="proposal" role="status">
 					<b>{proposal.advice.summary}</b>
@@ -84,12 +147,28 @@ export function Planner({ profile, busy, run, proposal, hasResults, analyze, app
 				<div className="proposal" aria-live="polite">
 					<b>Review the search fields below</b>
 					<p>{proposal.plan.strategy}</p>
+					{proposal.limit ? (
+						<p>
+							After confirmation, I’ll rank up to {proposal.limit} matches for{" "}
+							{proposal.plan.target} near{" "}
+							{[proposal.plan.city, proposal.plan.state, proposal.plan.zip]
+								.filter(Boolean)
+								.join(", ") || "your selected markets"}
+							. Review the full list below the recommendations.
+						</p>
+					) : null}
 					<ol>
 						<li>
 							Check the filters and select <strong>Confirm &amp; search</strong>.
 						</li>
 						<li>
-							Choose <strong>Analyze matches</strong> to compare the evidence and save promising
+							{proposal.limit ? (
+								"Compare the ranked evidence and save promising"
+							) : (
+								<>
+									Choose <strong>Analyze matches</strong> to compare the evidence and save promising
+								</>
+							)}
 							prospects.
 						</li>
 					</ol>
