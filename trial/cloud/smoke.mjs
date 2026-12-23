@@ -26,8 +26,9 @@ async function call(path, body = {}, status = 200) {
 		code,
 	};
 	await call("workspace", {}, 401);
-	await call("signup", { ...info, code: "" }, 400);
-	await call("signup", info);
+	assert.match((await call("signup", { ...info, code: "" }, 400)).error, /local INVITE/);
+	await call("signup", { ...info, code: " " + code + " " });
+	assert.match((await call("signup", info, 400)).error, /Sign in instead/);
 	const search = { state: "CO", source: "registry", city: "Denver", target: "Construction" };
 	const { leads } = await call("search", search);
 	assert.ok(

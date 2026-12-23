@@ -91,7 +91,13 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			throttle(sql, "login:" + hash(email), 8);
 			let owner;
 			if (action === "/signup") {
-				if (!invite || body.code !== invite) {
+				const localReview = env.STAGE === "local" && env.SOURCES === "fixtures";
+				if (!invite || typeof body.code !== "string" || body.code.trim() !== invite) {
+					if (localReview) {
+						return fail(
+							"Use the local INVITE value from trial/cloud/.dev.vars. The hosted demo has a separate code.",
+						);
+					}
 					return fail("Unable to create account. Check your invitation or sign in.");
 				}
 				const info = profile.parse(body),
@@ -104,6 +110,11 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 					JSON.stringify(info),
 				);
 				if (!saved.changes) {
+					if (localReview) {
+						return fail(
+							"This email already has a local workspace. Choose Sign in instead or use a different test email.",
+						);
+					}
 					return fail("Unable to create account. Check your invitation or sign in.");
 				}
 				owner = sql("SELECT id FROM users WHERE email=?").get(email).id;
