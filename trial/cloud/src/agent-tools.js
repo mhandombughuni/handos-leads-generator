@@ -161,7 +161,13 @@ async function perform({ sql, storage, env, owner, id }, name, args) {
 				}),
 			};
 		} else if (name === "search_prospects") {
-			const batch = await discoverBatch(env, owner, usage, criteria.strip().parse(params));
+			// Keep the agent trial on the same fixtures as local review, even on the hosted demo.
+			const batch = await discoverBatch(
+				{ STAGE: "local", SOURCES: "fixtures" },
+				owner,
+				usage,
+				criteria.strip().parse(params),
+			);
 			data = { ...batch, leads: batch.leads.slice(0, params.limit) };
 			status = "found";
 			response = {

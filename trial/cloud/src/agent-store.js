@@ -1,13 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { studio } from "./studio";
-export const origin = "http://localhost:8794";
-export const audience = origin + "/mcp";
+export const issuer = (env) =>
+	env.STAGE === "demo"
+		? "https://handos-prospect-trial.handostech.workers.dev"
+		: "http://localhost:8794";
+
 export const scopes = ["profile", "search", "draft", "save", "analytics"];
 export const enabled = (env) =>
 	env.AGENTS === "true" &&
-	env.STAGE === "local" &&
-	env.SOURCES === "fixtures" &&
+	((env.STAGE === "local" && env.SOURCES === "fixtures") ||
+		(env.STAGE === "demo" && env.SOURCES === "public")) &&
 	env.STRIPE_TEST !== "true" &&
 	env.AI_ENABLED !== "true";
 export const digest = (s) => createHash("sha256").update(s).digest("base64url");
@@ -36,6 +39,8 @@ export function disconnect(sql, id, owner) {
 	).run(id, owner);
 }
 export function manage({ sql, db, owner, profile, usage, body, token, env }) {
+	const origin = issuer(env),
+		audience = origin + "/mcp";
 	const now = Date.now();
 	sql(
 		"UPDATE agent_events SET status='expired' WHERE owner=? AND status='pending' AND (at<? OR grantId IN (SELECT id FROM agent_grants WHERE until<=?))",

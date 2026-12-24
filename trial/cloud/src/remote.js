@@ -1,6 +1,6 @@
 import { OAuthResourceServer } from "@cloudflare/workers-oauth-provider";
 import { z } from "zod";
-import { origin, audience, scopes, digest, secret, tables, disconnect } from "./agent-store";
+import { issuer, scopes, digest, secret, tables, disconnect } from "./agent-store";
 import { database } from "./api";
 import { setup, throttle } from "./limits";
 import { serve } from "./agent-tools";
@@ -32,6 +32,8 @@ const callback = z
 		);
 	});
 export async function remote(request, storage, env) {
+	const origin = issuer(env),
+		audience = origin + "/mcp";
 	const url = new URL(request.url),
 		path = url.pathname,
 		db = storage.sql,
@@ -167,6 +169,19 @@ export async function remote(request, storage, env) {
 					token_endpoint_auth_method: z.literal("none").optional(),
 				})
 				.parse(await request.json());
+			if (
+				env.STAGE === "demo" &&
+				p.redirect_uris.some((value) => {
+					const dest = new URL(value);
+					return (
+						dest.hostname !== "127.0.0.1" ||
+						Number(dest.port) < 1024 ||
+						dest.pathname !== "/callback"
+					);
+				})
+			) {
+				throw Error();
+			}
 			const id = crypto.randomUUID();
 			sql("INSERT INTO agent_clients VALUES(?,?,?,?)").run(
 				id,

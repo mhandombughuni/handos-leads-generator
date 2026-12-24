@@ -1,4 +1,4 @@
-import { enabled, tables, manage, origin, disconnect } from "./agent-store";
+import { enabled, tables, manage, issuer, disconnect } from "./agent-store";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import cities from "../../../lib/us-map-cities.json";
@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			}
 		}
 		const body = JSON.parse(raw);
-		const cookie = enabled(env) ? "handosAgentTrial" : "trial";
+		const cookie = enabled(env) && env.STAGE === "local" ? "handosAgentTrial" : "trial";
 		const token = hash(
 			request.headers
 				.get("Cookie")
@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 		if (enabled(env)) {
 			tables(db);
 			if (action === "/agents") {
-				if (request.headers.get("Origin") !== origin || request.headers.has("Authorization")) {
+				if (request.headers.get("Origin") !== issuer(env) || request.headers.has("Authorization")) {
 					return fail("Browser session required", 403);
 				}
 				try {

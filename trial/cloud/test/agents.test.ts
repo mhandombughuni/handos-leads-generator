@@ -48,3 +48,25 @@ it("rejects expired and wrong-audience grants in the Worker", async () => {
 	// An authenticated GET reaches the POST-only transport.
 	expect(checks).toEqual([401, 405, 401, 401]);
 });
+it("pins hosted metadata to the demo and blocks cross-origin requests", async () => {
+	const result = await runInDurableObject(
+		exports.Trial.getByName("agent-demo-test"),
+		async (_, state) => {
+			const base = "https://handos-prospect-trial.handostech.workers.dev";
+			const env = { STAGE: "demo" };
+			const metadata = await remote(
+				new Request(base + "/.well-known/oauth-protected-resource/mcp"),
+				state.storage,
+				env,
+			);
+			const denied = await remote(
+				new Request(base + "/mcp", { headers: { Origin: "https://example.com" } }),
+				state.storage,
+				env,
+			);
+			return [await metadata.text(), denied.status];
+		},
+	);
+	expect(result[0]).toContain("https://handos-prospect-trial.handostech.workers.dev/mcp");
+	expect(result[1]).toBe(403);
+});

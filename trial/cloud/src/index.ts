@@ -1,4 +1,4 @@
-import { enabled, origin } from "./agent-store";
+import { enabled, issuer } from "./agent-store";
 import { remote, external } from "./remote";
 import { DurableObject } from "cloudflare:workers";
 import { handle } from "./api.js";
@@ -24,9 +24,17 @@ export class Trial extends DurableObject<Record<string, string>> {
 	}
 }
 export default {
-	async fetch(request: Request, _env: unknown, ctx: ExecutionContext) {
+	async fetch(request: Request, _env: { REVISION: string }, ctx: ExecutionContext) {
 		const url = new URL(request.url);
-		const preview = enabled(_env);
+		const preview = enabled(_env),
+			origin = issuer(_env);
+		const workspace = preview && origin.startsWith("http:") ? "agents-preview-v1" : "workspace-v1";
+		if (url.pathname === "/api/health" && request.method === "GET") {
+			return Response.json(
+				{ revision: _env.REVISION, agents: preview },
+				{ headers: { "Cache-Control": "no-store" } },
+			);
+		}
 		if (preview && url.origin !== origin) {
 			return new Response(null, { status: 403 });
 		}
@@ -35,7 +43,7 @@ export default {
 				return new Response(null, { status: 404 });
 			}
 			if (external(url.pathname)) {
-				return ctx.exports.Trial.getByName("agents-preview-v1").fetch(request);
+				return ctx.exports.Trial.getByName(workspace).fetch(request);
 			}
 		}
 		const asset = assets.get(new URL(request.url).pathname);
@@ -51,9 +59,7 @@ export default {
 			});
 		}
 		if (new URL(request.url).pathname === "/stripe/webhook" && request.method === "POST") {
-			return ctx.exports.Trial.getByName(preview ? "agents-preview-v1" : "workspace-v1").fetch(
-				request,
-			);
+			return ctx.exports.Trial.getByName(workspace).fetch(request);
 		}
 		if (
 			(request.headers.has("Origin") &&
@@ -64,8 +70,6 @@ export default {
 		) {
 			return Response.json({ error: "Unavailable" }, { status: 404 });
 		}
-		return ctx.exports.Trial.getByName(preview ? "agents-preview-v1" : "workspace-v1").fetch(
-			request,
-		);
+		return ctx.exports.Trial.getByName(workspace).fetch(request);
 	},
 };

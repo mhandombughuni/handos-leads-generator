@@ -1,2 +1,2 @@
 export function enabled(env: unknown): boolean;
-export const origin: string;
+export function issuer(env: unknown): string;

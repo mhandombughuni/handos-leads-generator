@@ -109,15 +109,17 @@ export function Agents({ api, job, w, workspace, view, go, camp, tell }) {
 					<h2>Connect an Agent</h2>
 					<code>{location.origin}/mcp</code>
 					<p>
-						Use Streamable HTTP in a local OAuth client. Register a loopback callback, request only
-						the permissions you need and approve in Studio. Local fixtures only.
+						Use Streamable HTTP in a local OAuth client. Register http://127.0.0.1:PORT/callback,
+						request only the permissions you need and approve in Studio. Agent searches use
+						fictional listings. Approved actions save to this workspace.
 					</p>
 					<details>
 						<summary>Try the local example</summary>
 						<p>
-							From the trial/cloud folder run <code>node connect-agent.mjs</code>. Open the printed
-							URL and allow profile, search and save. Refresh activity to review the top three
-							matches in Fairfax, VA.
+							From the trial/cloud folder run{" "}
+							<code>{w.sources === "public" ? "HANDOS_DEMO=1 " : ""}node connect-agent.mjs</code>.
+							Open the printed URL and allow profile, search and save. Refresh activity to review
+							the top three matches in Fairfax, VA.
 						</p>
 					</details>
 				</div>

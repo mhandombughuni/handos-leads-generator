@@ -1,6 +1,14 @@
-# Connected Agents • local review
+# Connected Agents
 
-The preview runs at **http://localhost:8794/** with an isolated Durable Object and a distinct browser cookie. Only fictional accounts and listings belong here. The flag defaults off. The preview requires local stage, fixtures, no billing and no hosted model. It will reject other origins, including 127.0.0.1 as the Studio host.
+## Hosted demo
+
+Sign into [the demo](https://handos-prospect-trial.handostech.workers.dev/) with your existing trial account. In trial/cloud run `HANDOS_DEMO=1 node connect-agent.mjs` and follow the consent link. The MCP endpoint is https://handos-prospect-trial.handostech.workers.dev/mcp. Hosted callbacks must use http://127.0.0.1 on a non-privileged port with path /callback. Only approve a trusted client you started yourself. Agent searches always use fictional data. Approved changes persist in the signed-in demo workspace. The standard demo directory still uses public sources. AI billing and live outreach remain disabled.
+
+The demo release requires STUDIO_STAGE=demo and ENABLE_CONNECTED_AGENTS=true. Set STUDIO_REVISION to the pushed commit. To disable access, redeploy the same demo without the flag. Production is excluded.
+
+## Local review
+
+The preview runs at **http://localhost:8794/** with an isolated Durable Object and a distinct browser cookie. Only fictional accounts and listings belong here. The flag defaults off. The local preview requires local stage, fixtures, no billing and no hosted model. It will reject other origins, including 127.0.0.1 as the Studio host.
 
 ## Try the complete flow
 
@@ -29,7 +37,7 @@ Use [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic
 - Open /oauth/authorize in a browser with client_id, redirect_uri, response_type=code, state, code_challenge, code_challenge_method=S256, space-separated scope and resource equal to the exact MCP URL. Consent expires after five minutes. Check returned state and iss. Exchange the single-use code within 60 seconds by POSTing form fields grant_type=authorization_code, client_id, code, redirect_uri, code_verifier and resource to /oauth/token.
 - Use only the returned scopes. Supply the access token as an Authorization Bearer header. No refresh tokens. Reauthorize after an hour or revoke earlier using the UI or a form POST with token to /oauth/revoke. Never give agents the Studio session, invite, account password or Cloudflare credentials.
 
-The [Cloudflare remote server guide](https://developers.cloudflare.com/agents/model-context-protocol/guides/remote-mcp-server/) and [authorization guide](https://developers.cloudflare.com/agents/model-context-protocol/protocol/authorization/) informed the integration. The Worker uses Cloudflare OAuthResourceServer for resource challenges and validation. The issuer is a custom, local-only implementation backed by existing Studio identity. Client names are self-asserted. This is limited to trusted development machines. Hosted ChatGPT and Claude connections were not tested and cannot reach this loopback preview. Before public use, review the issuer and identity model, require HTTPS and trusted callbacks, test host-specific OAuth, review telemetry redaction, storage retention, abuse limits and provider costs. Do not tunnel this development server.
+The [Cloudflare remote server guide](https://developers.cloudflare.com/agents/model-context-protocol/guides/remote-mcp-server/) and [authorization guide](https://developers.cloudflare.com/agents/model-context-protocol/protocol/authorization/) informed the integration. The Worker uses Cloudflare OAuthResourceServer for resource challenges and validation. The issuer is a custom trial implementation backed by existing Studio identity. Client names are self-asserted. This is limited to trusted development machines. Hosted ChatGPT and Claude connections were not tested and cannot reach this loopback preview. Before commercial use, review the issuer and identity model, require HTTPS and trusted callbacks, test host-specific OAuth, review telemetry redaction, storage retention, abuse limits and provider costs. Do not tunnel this development server.
 
 ## Tools and data
 
