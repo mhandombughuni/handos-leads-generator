@@ -67,3 +67,5 @@ export function experiment(events) {
 				: null,
 	};
 }
+
+export const counts = (ev, kind) => ev.filter((e) => e.kind === kind).length;

@@ -198,13 +198,19 @@ try {
 		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 	}
 	await page.setViewportSize({ width: 1470, height: 980 });
-	await page.locator(".leaflet-interactive:visible").evaluateAll((nodes) => {
+	// Wait for Leaflet's ResizeObserver to reposition markers after the mobile viewport.
+	await page.waitForFunction(() => {
+		const nodes = Array.from(document.querySelectorAll(".leaflet-interactive"));
 		const box = document.querySelector(".canvas").getBoundingClientRect();
 		const target = nodes.find((n) => {
 			const b = n.getBoundingClientRect();
 			return b.x > box.left && b.right < box.right && b.top > box.top && b.bottom < box.bottom;
 		});
+		if (!target) {
+			return false;
+		}
 		target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		return true;
 	});
 	await page.waitForFunction(() => Boolean(document.querySelector(".filters select").value));
 	await page.locator("dialog.drawer").waitFor();

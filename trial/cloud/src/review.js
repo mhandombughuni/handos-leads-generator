@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { assist, workersAI } from "./assistant";
 import { bounded } from "./limits";
-export async function review({ body, profile, owner, sql, hash, env, usage, action }) {
+export async function review({ body, profile, owner, sql, hash, env, usage, action, snapshot }) {
 	const task = action === "/plan" ? "plan" : "assessment";
 	const objective = z
 		.string()
@@ -14,7 +14,7 @@ export async function review({ body, profile, owner, sql, hash, env, usage, acti
 	} else {
 		const ids = z.array(z.string().min(1).max(150)).min(1).max(50).parse(body.ids);
 		const latest = sql("SELECT results FROM discovery WHERE owner=?").get(owner);
-		const batch = JSON.parse(latest?.results || "{}");
+		const batch = snapshot || JSON.parse(latest?.results || "{}");
 		const leads = [...new Set(ids)].map((id) => batch.leads?.find((l) => l.id === id));
 		if (!batch.criteria || leads.some((l) => !l)) {
 			return null;

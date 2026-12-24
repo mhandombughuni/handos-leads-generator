@@ -1,3 +1,5 @@
+import { Agents } from "./agents";
+import { Cable } from "lucide-react";
 import { redraft } from "./redraft";
 import { Planner, Recommendations, Controls } from "./assistant";
 import { createRoot } from "react-dom/client";
@@ -29,7 +31,7 @@ import cities from "../../../lib/us-map-cities.json";
 import { nearestCity } from "../../../lib/map-location";
 import { StatusBadge } from "./pilot-ui";
 import { Sparkles, LocateFixed, Building2, Landmark } from "lucide-react";
-import { steps, experiment, stops, merge } from "../shared";
+import { counts, steps, experiment, stops, merge } from "../shared";
 const tabs = [
 	"Prospecting",
 	"Saved leads",
@@ -37,8 +39,9 @@ const tabs = [
 	"Sequences",
 	"Analytics",
 	"Company profile",
+	"Connected Agents",
 ];
-const icons = [Search, FolderHeart, Layers3, Mail, ChartNoAxesCombined, Settings];
+const icons = [Search, FolderHeart, Layers3, Mail, ChartNoAxesCombined, Settings, Cable];
 const defaultFilter = {
 	target: "",
 	state: "",
@@ -334,7 +337,7 @@ function Dialog({ drawer, title, close, children }) {
 		</dialog>
 	);
 }
-const counts = (ev, kind) => ev.filter((e) => e.kind === kind).length;
+
 function App() {
 	const [proposal, propose] = state(null),
 		[answer, assess] = state(null),
@@ -521,6 +524,9 @@ function App() {
 			return;
 		}
 		workspace(data);
+		if (data.agents && (location.hash.startsWith("#consent=") || location.hash === "#agents")) {
+			go(6);
+		}
 		setGoal(data.profile.objective || "");
 		query({
 			...defaultFilter,
@@ -922,7 +928,7 @@ function App() {
 	const nav = (
 		<nav>
 			<small>WORKSPACE</small>
-			{tabs.map((t, i) => {
+			{tabs.slice(0, w.agents ? 7 : 6).map((t, i) => {
 				const Icon = icons[i];
 				return (
 					<button
@@ -986,6 +992,7 @@ function App() {
 									"Outreach sequences",
 									"Campaign analytics",
 									"Company profile",
+									"Connected Agents",
 								][tab]
 							}
 						</h1>
@@ -1028,6 +1035,20 @@ function App() {
 				{!modal && alert}
 				{notice && !modal && <p role="status">{notice}</p>}
 				{busy && <div className="progress" role="status" aria-label="Processing request" />}
+				{tab === 6 && w.agents && (
+					<Agents
+						{...{ api, job, w, workspace, go, camp, tell }}
+						view={(data) => {
+							go(0);
+							const input = { ...defaultFilter, ...data.criteria };
+							query(input);
+							list(data.leads);
+							showBatch({ index: 0, input, more: false, summary: data.summary || "Agent ranking" });
+							assess(data.items ? { items: data.items, mode: data.mode } : null);
+							propose(null);
+						}}
+					/>
+				)}
 				{tab === 0 && (
 					<>
 						{

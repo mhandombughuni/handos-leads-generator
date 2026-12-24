@@ -11,17 +11,21 @@ const stage = process.env.STUDIO_STAGE || "local";
 if (!Object.hasOwn(names, stage)) {
 	throw Error("Unknown stage");
 }
+const agents = stage === "local" && process.env.ENABLE_CONNECTED_AGENTS === "true";
 const ai = stage === "staging" && process.env.ENABLE_WORKERS_AI === "true";
 const stripe = stage === "staging" && process.env.ENABLE_STRIPE_TEST === "true";
 export default defineConfig({
 	worker: {
-		name: names[stage],
+		name: agents ? "handos-agents-local" : names[stage],
 		compatibilityDate: "2026-12-17",
 		compatibilityFlags: ["nodejs_compat"],
 		entrypoint,
 		exports: { Trial: exports.durableObject({ storage: "sqlite" }) },
 		env: {
 			STAGE: bindings.text(stage),
+			AGENTS: bindings.text(String(agents)),
+			AGENT_CAP: bindings.text("30"),
+			AGENT_SECONDS: bindings.text(process.env.AGENT_TEST_TTL || "3600"),
 			INVITE: bindings.secret(),
 			SOURCES: bindings.text(
 				stage === "local"

@@ -2,6 +2,7 @@ import { z } from "zod";
 const integer = z.number().int().min(0).max(100_000_000);
 export const quotas = z.strictObject({
 	search: integer.default(40),
+	agent: integer.default(100),
 	source: integer.default(70),
 	assistant: integer.default(40),
 	ai: integer.default(12),

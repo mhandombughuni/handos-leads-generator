@@ -1,3 +1,5 @@
+import { enabled, origin } from "./agent-store";
+import { remote, external } from "./remote";
 import { DurableObject } from "cloudflare:workers";
 import { handle } from "./api.js";
 import html from "../ui/index.html?raw";
@@ -15,11 +17,27 @@ const assets = new Map([
 ]);
 export class Trial extends DurableObject<Record<string, string>> {
 	async fetch(request: Request) {
+		if (enabled(this.env) && external(new URL(request.url).pathname)) {
+			return remote(request, this.ctx.storage, this.env);
+		}
 		return handle(request, this.ctx.storage, this.env);
 	}
 }
 export default {
 	async fetch(request: Request, _env: unknown, ctx: ExecutionContext) {
+		const url = new URL(request.url);
+		const preview = enabled(_env);
+		if (preview && url.origin !== origin) {
+			return new Response(null, { status: 403 });
+		}
+		if (external(url.pathname) || url.pathname === "/agents") {
+			if (!preview) {
+				return new Response(null, { status: 404 });
+			}
+			if (external(url.pathname)) {
+				return ctx.exports.Trial.getByName("agents-preview-v1").fetch(request);
+			}
+		}
 		const asset = assets.get(new URL(request.url).pathname);
 		if (request.method === "GET" && asset) {
 			return new Response(asset[0], {
@@ -33,7 +51,9 @@ export default {
 			});
 		}
 		if (new URL(request.url).pathname === "/stripe/webhook" && request.method === "POST") {
-			return ctx.exports.Trial.getByName("workspace-v1").fetch(request);
+			return ctx.exports.Trial.getByName(preview ? "agents-preview-v1" : "workspace-v1").fetch(
+				request,
+			);
 		}
 		if (
 			(request.headers.has("Origin") &&
@@ -44,6 +64,8 @@ export default {
 		) {
 			return Response.json({ error: "Unavailable" }, { status: 404 });
 		}
-		return ctx.exports.Trial.getByName("workspace-v1").fetch(request);
+		return ctx.exports.Trial.getByName(preview ? "agents-preview-v1" : "workspace-v1").fetch(
+			request,
+		);
 	},
 };

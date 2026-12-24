@@ -1,3 +1,4 @@
+import { enabled, tables, manage, origin, disconnect } from "./agent-store";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import cities from "../../../lib/us-map-cities.json";
@@ -33,17 +34,42 @@ import { authorize, setup, meter, throttle, bounded } from "./limits";
 import { review } from "./review";
 import { sourceFor } from "./provider";
 import { billing, billingTables, entitled, webhook } from "./billing";
+export const criteria = z.strictObject({
+	state: z.enum(["", ...states]),
+	city: z.string().trim().max(80),
+	zip: z
+		.string()
+		.regex(/^([0-9]{5})?$/)
+		.optional(),
+	target: field,
+	source: z.enum(["directory", "registry"]).default("directory"),
+	page: z.number().int().min(0).max(8).default(0),
+});
+export async function discoverBatch(env, owner, usage, params) {
+	if (/@|(?:\d[\s().+-]*){7}/.test(params.target + " " + params.city)) {
+		throw Error();
+	}
+	return bounded(owner, async () => {
+		usage.charge("search");
+		const value = await sourceFor(env)(params, usage.charge);
+		return { ...value, criteria: params, retrievedAt: Date.now() };
+	});
+}
+export function database(db) {
+	const sql = (statement) => ({
+		get: (...args) => db.exec(statement, ...args).toArray()[0],
+		all: (...args) => db.exec(statement, ...args).toArray(),
+		run: (...args) => ({ changes: db.exec(statement, ...args).rowsWritten }),
+	});
+	return sql;
+}
 export async function handle(request, storage, env) {
 	const invite = env.INVITE;
 	const db = storage.sql;
 	const headers = new Headers({ "Cache-Control": "no-store" });
 	const reply = (value, status = 200) => Response.json(value, { headers, status });
 	const fail = (error, status = 400) => reply({ error }, status);
-	const sql = (statement) => ({
-		get: (...args) => db.exec(statement, ...args).toArray()[0],
-		all: (...args) => db.exec(statement, ...args).toArray(),
-		run: (...args) => ({ changes: db.exec(statement, ...args).rowsWritten }),
-	});
+	const sql = database(db);
 	db.exec(`CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,salt TEXT,pw BLOB,profile TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,owner INTEGER,expires INTEGER);
 CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEXT,draft TEXT,PRIMARY KEY(owner,id));`);
@@ -79,8 +105,11 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			}
 		}
 		const body = JSON.parse(raw);
+		const cookie = enabled(env) ? "handosAgentTrial" : "trial";
 		const token = hash(
-			request.headers.get("Cookie")?.match(/(?:^|; )trial=([a-f0-9]{64})\b/)?.[1] || "",
+			request.headers
+				.get("Cookie")
+				?.match(new RegExp("(?:^|; )" + cookie + "=([a-f0-9]{64})(?:;|$)"))?.[1] || "",
 		);
 		const user = sql(
 			"SELECT users.id,profile FROM users JOIN sessions ON users.id=owner WHERE token=? AND expires>?",
@@ -131,7 +160,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			sql("INSERT INTO sessions VALUES(?,?,?)").run(hash(key), owner, Date.now() + 86_400_000);
 			headers.set(
 				"Set-Cookie",
-				"trial=" + key + "; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=86400",
+				cookie + "=" + key + "; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=86400",
 			);
 			return reply({ ok: true });
 		}
@@ -147,6 +176,31 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 		const subscription = service && sql("SELECT * FROM subscriptions WHERE owner=?").get(owner);
 		const plan = service ? entitled(subscription, service.plan) : JSON.parse(env.QUOTAS || "{}");
 		const usage = meter(storage, sql, owner, plan || {});
+		if (enabled(env)) {
+			tables(db);
+			if (action === "/agents") {
+				if (request.headers.get("Origin") !== origin || request.headers.has("Authorization")) {
+					return fail("Browser session required", 403);
+				}
+				try {
+					return reply(
+						storage.transactionSync(() =>
+							manage({ sql, db, owner, profile: profileData, usage, body, token, env }),
+						),
+					);
+				} catch {
+					return fail(
+						"Request expired, already handled or conflicts with saved work. Refresh and review.",
+						409,
+					);
+				}
+			}
+			if (action === "/revoke") {
+				for (const row of sql("SELECT id FROM agent_grants WHERE owner=?").all(owner)) {
+					disconnect(sql, row.id, owner);
+				}
+			}
+		}
 		if (action === "/revoke") {
 			sql("DELETE FROM sessions WHERE owner=?").run(user.id);
 			return reply({ ok: true });
@@ -220,19 +274,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 		if (action === "/profile") {
 			sql("UPDATE users SET profile=? WHERE id=?").run(JSON.stringify(profile.parse(body)), owner);
 		} else if (action === "/search") {
-			const params = z
-				.object({
-					state: z.enum(["", ...states]),
-					city: z.string().trim().max(80),
-					zip: z
-						.string()
-						.regex(/^([0-9]{5})?$/)
-						.optional(),
-					target: field,
-					source: z.enum(["directory", "registry"]).default("directory"),
-					page: z.number().int().min(0).max(8).default(0),
-				})
-				.parse(body);
+			const params = criteria.strip().parse(body);
 			if (/@|(?:\d[\s().+-]*){7}/.test(params.target + " " + params.city)) {
 				return fail("Use a business category or name and location, without contact details.");
 			}
@@ -246,11 +288,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			}
 			let result;
 			try {
-				result = await bounded(owner, async () => {
-					usage.charge("search");
-					const value = await sourceFor(env)(params, usage.charge);
-					return { ...value, criteria: params, retrievedAt: Date.now() };
-				});
+				result = await discoverBatch(env, owner, usage, params);
 			} catch (error) {
 				if (error?.name === "Limit") {
 					throw error;
@@ -317,6 +355,7 @@ CREATE TABLE IF NOT EXISTS prospects(owner INTEGER,id TEXT,record TEXT,stage TEX
 			...state,
 			profile: currentProfile,
 			sources: env.SOURCES,
+			agents: enabled(env),
 			assistantMode:
 				env.AI_ENABLED === "true" ? "Workers AI · review required" : "Simulated · rules only",
 			usage: usage.report(),
